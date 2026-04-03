@@ -65,7 +65,7 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
     - Retornar siempre `{"escalado": True, "motivo": motivo}`
     - _Requirements: 10.2, 10.3_
 
-- [ ] 6. Checkpoint — Verificar tools y session
+- [x] 6. Checkpoint — Verificar tools y session
   - Asegurarse de que todas las tools retornan los dicts correctos y que `CallSession` carga datos desde SQLite. Preguntar al usuario si hay dudas antes de continuar.
 
 - [ ] 7. Implementar `prompt.py` — System Prompt
