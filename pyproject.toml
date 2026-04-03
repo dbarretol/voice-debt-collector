@@ -1,0 +1,8 @@
+[project]
+name = "debt-mgmt-collection-agent"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "livekit-agents[google,silero,turn-detector]>=1.5.1",
+    "python-dotenv>=1.2.2",
+]
