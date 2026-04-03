@@ -19,16 +19,16 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
     - Incluir deudores con distintos montos, días de mora y DNI de 4 dígitos
     - _Requirements: 12.1, 12.2, 12.3_
 
-- [ ] 3. Implementar capa de providers
-  - [ ] 3.1 Crear `providers/__init__.py` vacío y `providers/base.py` con las clases abstractas `BaseSTT`, `BaseTTS`, `BaseLLM`
+- [x] 3. Implementar capa de providers
+  - [x] 3.1 Crear `providers/__init__.py` vacío y `providers/base.py` con las clases abstractas `BaseSTT`, `BaseTTS`, `BaseLLM`
     - Cada clase con método abstracto `create()` que retorna la instancia compatible con LiveKit
     - _Requirements: 2.2_
-  - [ ] 3.2 Crear `providers/google.py` implementando `GoogleSTT`, `GoogleTTS`, `GoogleLLM`
+  - [x] 3.2 Crear `providers/google.py` implementando `GoogleSTT`, `GoogleTTS`, `GoogleLLM`
     - `GoogleSTT.create()` → `livekit.plugins.google.STT` con `language` desde config
     - `GoogleTTS.create()` → `livekit.plugins.google.TTS` con voz en español
     - `GoogleLLM.create()` → `livekit.plugins.google.LLM` con modelo y location desde config
     - _Requirements: 2.3, 3.1, 3.2, 3.3_
-  - [ ] 3.3 Crear `providers/factory.py` con función `get_providers(config: dict) -> tuple`
+  - [x] 3.3 Crear `providers/factory.py` con función `get_providers(config: dict) -> tuple`
     - Retornar `(GoogleSTT, GoogleTTS, GoogleLLM)` cuando `config["provider"] == "google"`
     - Lanzar `ValueError` descriptivo si el provider no está registrado
     - _Requirements: 2.1, 2.4_
