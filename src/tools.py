@@ -3,20 +3,28 @@ tools.py — Tools del LLM
 
 Funciones asíncronas que el LLM puede invocar durante una sesión de cobranza.
 Todas retornan dict. En caso de error retornan {"error": str}.
+
+Cada función recibe `context: RunContext` como primer parámetro, requerido
+por el SDK de LiveKit Agents para tools programáticas (function_tool).
 """
 
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime, timedelta
+
+from livekit.agents import RunContext
 
 DB_PATH = "data/deudores.db"
 
 
-async def get_debt_info(deudor_id: str) -> dict:
+async def get_debt_info(context: RunContext, deudor_id: str) -> dict:
     """
     Consulta la tabla `deudores` y retorna la información de deuda del deudor.
 
     Abre y cierra la conexión SQLite dentro de la función (req. 6.3).
     Usa parámetros posicionales ? para prevenir SQL injection (req. 6.4).
+
+    Args:
+        deudor_id: Identificador único del deudor a consultar.
 
     Returns:
         dict con nombre, monto_total, dias_mora, intentos_contacto, ultimo_pago
@@ -49,11 +57,18 @@ async def get_debt_info(deudor_id: str) -> dict:
             conn.close()
 
 
-async def calculate_discount(monto_total: float, porcentaje_descuento: float) -> dict:
+async def calculate_discount(
+    context: RunContext, monto_total: float, porcentaje_descuento: float
+) -> dict:
     """
     Calcula el monto con descuento aplicando un porcentaje sobre el monto total.
 
     Valida que el porcentaje no supere el 15% (req. 7.3).
+    Siempre invocar esta tool antes de comunicar verbalmente cualquier monto con descuento.
+
+    Args:
+        monto_total: Monto total de la deuda sin descuento.
+        porcentaje_descuento: Porcentaje de descuento a aplicar (máximo 15.0).
 
     Returns:
         dict con monto_original, descuento_aplicado y monto_final (req. 7.4)
@@ -67,8 +82,8 @@ async def calculate_discount(monto_total: float, porcentaje_descuento: float) ->
 
     return {
         "monto_original": monto_total,
-        "descuento_aplicado": descuento_aplicado,
-        "monto_final": monto_final,
+        "descuento_aplicado": round(descuento_aplicado, 2),
+        "monto_final": round(monto_final, 2),
     }
 
 
@@ -77,6 +92,7 @@ PROMISE_MAX_DAYS = 15
 
 
 async def register_payment_plan(
+    context: RunContext,
     deudor_id: str,
     tipo_plan: str,
     monto_cuota: float,
@@ -86,16 +102,21 @@ async def register_payment_plan(
     """
     Registra un acuerdo de pago en la tabla `acuerdos`.
 
+    Solo invocar después de que el deudor haya confirmado verbalmente el acuerdo.
     Valida tipo_plan contra la lista de planes válidos (req. 8.3).
     Para promesa_pago, valida que fecha_primer_pago no supere 15 días (req. 8.4).
-    Usa parámetros posicionales ? para prevenir SQL injection (req. 12.4).
+
+    Args:
+        deudor_id: Identificador único del deudor.
+        tipo_plan: Plan de pago acordado. Valores: pago_total, 3_cuotas, 6_cuotas, promesa_pago.
+        monto_cuota: Monto de cada cuota en la moneda local.
+        num_cuotas: Número total de cuotas del plan.
+        fecha_primer_pago: Fecha del primer pago en formato ISO 8601 (YYYY-MM-DD).
 
     Returns:
         dict con acuerdo_id y datos del acuerdo (req. 8.7)
         o {"error": str} si la validación falla o hay error de BD (req. 8.5, 8.6).
     """
-    from datetime import date, datetime, timedelta
-
     # Validar tipo_plan (req. 8.3, 8.5)
     if tipo_plan not in VALID_PAYMENT_PLANS:
         return {
@@ -127,7 +148,8 @@ async def register_payment_plan(
         cursor = conn.cursor()
         created_at = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S")
         cursor.execute(
-            "INSERT INTO acuerdos (deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago, created_at) "
+            "INSERT INTO acuerdos "
+            "(deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
             (deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago, created_at),
         )
@@ -148,12 +170,18 @@ async def register_payment_plan(
             conn.close()
 
 
-async def schedule_callback(deudor_id: str, fecha: str, motivo: str) -> dict:
+async def schedule_callback(
+    context: RunContext, deudor_id: str, fecha: str, motivo: str
+) -> dict:
     """
     Registra una solicitud de callback en la tabla `callbacks`.
 
-    Usa parámetros posicionales ? para prevenir SQL injection (req. 9.3).
-    Abre y cierra la conexión SQLite dentro de la función.
+    Invocar cuando el deudor solicita ser contactado en una fecha posterior.
+
+    Args:
+        deudor_id: Identificador único del deudor.
+        fecha: Fecha y hora del callback en formato ISO 8601.
+        motivo: Motivo o razón del callback solicitado por el deudor.
 
     Returns:
         dict con callback_id, deudor_id, fecha y motivo (req. 9.4)
@@ -163,7 +191,7 @@ async def schedule_callback(deudor_id: str, fecha: str, motivo: str) -> dict:
     try:
         conn = sqlite3.connect(DB_PATH)
         cursor = conn.cursor()
-        created_at = datetime.now().isoformat()
+        created_at = datetime.utcnow().isoformat()
         cursor.execute(
             "INSERT INTO callbacks (deudor_id, fecha, motivo, created_at) VALUES (?, ?, ?, ?)",
             (deudor_id, fecha, motivo, created_at),
@@ -183,13 +211,19 @@ async def schedule_callback(deudor_id: str, fecha: str, motivo: str) -> dict:
             conn.close()
 
 
-async def escalate_to_human(deudor_id: str, motivo: str) -> dict:
+async def escalate_to_human(context: RunContext, deudor_id: str, motivo: str) -> dict:
     """
-    Registra el escalado de la llamada a un agente humano.
+    Escala la llamada a un agente humano.
 
-    Retorna siempre un dict con escalado=True y el motivo registrado (req. 10.2, 10.3).
+    Invocar INMEDIATAMENTE si el deudor menciona: abogado, representante legal,
+    demanda, acción judicial, denuncia, regulador, o cualquier amenaza legal.
+    No solicitar confirmación al deudor antes de invocar esta tool.
+
+    Args:
+        deudor_id: Identificador único del deudor.
+        motivo: Razón del escalado (palabras o frase que activó el trigger).
 
     Returns:
-        dict con escalado=True y motivo (req. 10.3).
+        dict con escalado=True y motivo registrado (req. 10.3).
     """
     return {"escalado": True, "motivo": motivo}

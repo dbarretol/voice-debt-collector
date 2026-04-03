@@ -1,3 +1,11 @@
+"""
+providers/google.py — Implementación Google Cloud
+
+Implementa BaseSTT, BaseTTS, BaseLLM usando los plugins oficiales de LiveKit.
+La autenticación se realiza via ADC (Application Default Credentials).
+No se pasan credentials_info ni credentials_file — el plugin llama gauth_default() internamente.
+"""
+
 from livekit.plugins import google
 
 from src.providers.base import BaseLLM, BaseSTT, BaseTTS
@@ -5,10 +13,33 @@ from src.providers.base import BaseLLM, BaseSTT, BaseTTS
 
 class GoogleSTT(BaseSTT):
     def __init__(self, config: dict) -> None:
-        self._language = config.get("google", {}).get("stt_language", "es-419")
+        google_cfg = config.get("google", {})
+        self._language = google_cfg.get("stt_language", "es-419")
+        self._model = google_cfg.get("stt_model", "latest_long")
+        self._location = google_cfg.get("stt_location", "global")
 
     def create(self) -> google.STT:
-        return google.STT(languages=self._language)
+        """
+        Instancia google.STT con parámetros alineados al plugin oficial.
+
+        - languages: fijado a es-419 (español latinoamericano)
+        - detect_language=False: no necesitamos detección automática, idioma fijo
+        - interim_results=True: resultados parciales para baja latencia en streaming
+        - punctuate=True: puntuación automática para mejor comprensión del LLM
+        - model: configurable desde config.yaml (default: latest_long)
+        - location: configurable desde config.yaml (default: global)
+        - use_streaming=True: obligatorio para voz en tiempo real
+        - credentials_info/credentials_file NO se pasan → usa ADC automáticamente
+        """
+        return google.STT(
+            languages=self._language,
+            detect_language=False,
+            interim_results=True,
+            punctuate=True,
+            model=self._model,
+            location=self._location,
+            use_streaming=True,
+        )
 
 
 class GoogleTTS(BaseTTS):
@@ -23,7 +54,7 @@ class GoogleLLM(BaseLLM):
     def __init__(self, config: dict) -> None:
         google_cfg = config.get("google", {})
         self._model = google_cfg.get("llm_model", "gemini-2.0-flash-001")
-        self._location = google_cfg.get("location", "us-central1")
+        self._location = google_cfg.get("llm_location", "us-central1")
 
     def create(self) -> google.LLM:
         return google.LLM(model=self._model, vertexai=True, location=self._location)

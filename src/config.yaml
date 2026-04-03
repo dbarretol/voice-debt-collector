@@ -7,9 +7,11 @@ provider: "google"
 
 google:
   stt_language: "es-419"
+  stt_model: "latest_long"       # opciones: latest_long, latest_short, chirp, chirp_2, chirp_3
+  stt_location: "global"         # usar región específica si se necesita menor latencia
   tts_language: "es-ES"
   llm_model: "gemini-2.0-flash-001"
-  location: "us-central1"
+  llm_location: "us-central1"
 
 business:
   max_discount_percent: 15.0
