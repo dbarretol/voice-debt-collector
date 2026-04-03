@@ -13,8 +13,8 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
   - Crear `config.yaml` con la estructura definida en el diseño (agent, provider, google, business, database)
   - _Requirements: 1.2, 13.1, 13.2, 13.3, 13.6, 14.1_
 
-- [ ] 2. Crear schema y datos de prueba en SQLite
-  - [ ] 2.1 Crear `data/seed.sql` con el schema de tablas `deudores`, `acuerdos`, `callbacks` y 5 registros de deudores de prueba
+- [x] 2. Crear schema y datos de prueba en SQLite
+  - [x] 2.1 Crear `data/seed.sql` con el schema de tablas `deudores`, `acuerdos`, `callbacks` y 5 registros de deudores de prueba
     - Usar `CREATE TABLE IF NOT EXISTS` para idempotencia
     - Incluir deudores con distintos montos, días de mora y DNI de 4 dígitos
     - _Requirements: 12.1, 12.2, 12.3_
