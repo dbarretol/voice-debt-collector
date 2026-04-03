@@ -33,7 +33,7 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
     - Lanzar `ValueError` descriptivo si el provider no está registrado
     - _Requirements: 2.1, 2.4_
 
-- [ ] 4. Implementar `session.py` — CallSession
+- [x] 4. Implementar `session.py` — CallSession
   - Crear clase `CallSession` con atributos `deudor_id`, `deudor_data`, `identity_verified`, `identity_attempts`
   - Implementar `async def load_debtor(room_name: str)` que consulta SQLite con parámetros posicionales `?`
   - Implementar `is_verified() -> bool` y `record_failed_attempt() -> int`
