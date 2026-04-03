@@ -41,27 +41,27 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
   - Abrir y cerrar conexión SQLite dentro del método, sin conexiones globales
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 12.4, 12.5_
 
-- [ ] 5. Implementar `tools.py` — Tools del LLM
-  - [ ] 5.1 Implementar `get_debt_info(deudor_id: str) -> dict`
+- [x] 5. Implementar `tools.py` — Tools del LLM
+  - [x] 5.1 Implementar `get_debt_info(deudor_id: str) -> dict`
     - Consultar tabla `deudores` con `?` posicional
     - Retornar dict con `nombre`, `monto_total`, `dias_mora`, `intentos_contacto`, `ultimo_pago`
     - En caso de error retornar `{"error": str}`
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5_
-  - [ ] 5.2 Implementar `calculate_discount(monto_total: float, porcentaje_descuento: float) -> dict`
+  - [x] 5.2 Implementar `calculate_discount(monto_total: float, porcentaje_descuento: float) -> dict`
     - Validar que `porcentaje_descuento <= 15.0`, retornar `{"error": ...}` si supera
     - Retornar `{"monto_original", "descuento_aplicado", "monto_final"}`
     - _Requirements: 7.1, 7.2, 7.3, 7.4_
-  - [ ] 5.3 Implementar `register_payment_plan(deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago) -> dict`
+  - [x] 5.3 Implementar `register_payment_plan(deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago) -> dict`
     - Validar `tipo_plan` contra lista `["pago_total", "3_cuotas", "6_cuotas", "promesa_pago"]`
     - Para `promesa_pago`, validar que `fecha_primer_pago` no supere 15 días desde hoy
     - Insertar en tabla `acuerdos` con `created_at` en ISO 8601
     - Retornar dict con `acuerdo_id` y datos del acuerdo, o `{"error": ...}`
     - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7_
-  - [ ] 5.4 Implementar `schedule_callback(deudor_id: str, fecha: str, motivo: str) -> dict`
+  - [x] 5.4 Implementar `schedule_callback(deudor_id: str, fecha: str, motivo: str) -> dict`
     - Insertar en tabla `callbacks` con `created_at` en ISO 8601
     - Retornar `{"callback_id", "deudor_id", "fecha", "motivo"}` o `{"error": ...}`
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5_
-  - [ ] 5.5 Implementar `escalate_to_human(deudor_id: str, motivo: str) -> dict`
+  - [x] 5.5 Implementar `escalate_to_human(deudor_id: str, motivo: str) -> dict`
     - Retornar siempre `{"escalado": True, "motivo": motivo}`
     - _Requirements: 10.2, 10.3_
 
