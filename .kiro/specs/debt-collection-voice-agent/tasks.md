@@ -6,7 +6,7 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
 
 ## Tasks
 
-- [ ] 1. Configurar estructura del proyecto y dependencias
+- [x] 1. Configurar estructura del proyecto y dependencias
   - Actualizar `pyproject.toml` agregando `pyyaml` con `uv add pyyaml`
   - Crear `.env.example` con todas las variables requeridas documentadas sin valores reales
   - Crear `.gitignore` excluyendo `.env`, `data/deudores.db`, `__pycache__`, `.venv`

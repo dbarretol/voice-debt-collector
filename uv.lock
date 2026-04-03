@@ -407,12 +407,14 @@ source = { virtual = "." }
 dependencies = [
     { name = "livekit-agents", extra = ["google", "silero", "turn-detector"] },
     { name = "python-dotenv" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "livekit-agents", extras = ["google", "silero", "turn-detector"], specifier = ">=1.5.1" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
 ]
 
 [[package]]

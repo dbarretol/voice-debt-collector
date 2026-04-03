@@ -1,0 +1,24 @@
+agent:
+  name: "agente-cobranzas"
+  language: "es-419"
+  greeting_delay_seconds: 1
+
+provider: "google"
+
+google:
+  stt_language: "es-419"
+  tts_language: "es-ES"
+  llm_model: "gemini-2.0-flash-001"
+  location: "us-central1"
+
+business:
+  max_discount_percent: 15.0
+  valid_payment_plans:
+    - "pago_total"
+    - "3_cuotas"
+    - "6_cuotas"
+    - "promesa_pago"
+  promise_max_days: 15
+
+database:
+  path: "data/deudores.db"
