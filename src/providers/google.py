@@ -1,6 +1,6 @@
 from livekit.plugins import google
 
-from providers.base import BaseLLM, BaseSTT, BaseTTS
+from src.providers.base import BaseLLM, BaseSTT, BaseTTS
 
 
 class GoogleSTT(BaseSTT):

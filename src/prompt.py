@@ -5,7 +5,7 @@ Construye el system prompt dinámico para el agente de voz de cobranzas,
 inyectando el estado de la sesión, políticas de negocio y reglas de comportamiento.
 """
 
-from session import CallSession
+from src.session import CallSession
 
 
 def build_system_prompt(session: CallSession) -> str:

@@ -9,10 +9,10 @@ from livekit import agents
 from livekit.agents import Agent, AgentSession, JobContext, RunContext, WorkerOptions, function_tool
 from livekit.plugins import silero
 
-from prompt import build_system_prompt
-from providers.factory import get_providers
-from session import CallSession
-from tools import (
+from src.prompt import build_system_prompt
+from src.providers.factory import get_providers
+from src.session import CallSession
+from src.tools import (
     calculate_discount,
     escalate_to_human,
     get_debt_info,
@@ -33,7 +33,7 @@ REQUIRED_ENV_VARS = [
 ]
 
 
-def load_config(path: str = "config.yaml") -> dict:
+def load_config(path: str = "src/config.yaml") -> dict:
     """Lee config.yaml con pyyaml y retorna el dict de configuración."""
     with open(path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)

@@ -1,5 +1,5 @@
-from providers.base import BaseLLM, BaseSTT, BaseTTS
-from providers.google import GoogleLLM, GoogleSTT, GoogleTTS
+from src.providers.base import BaseLLM, BaseSTT, BaseTTS
+from src.providers.google import GoogleLLM, GoogleSTT, GoogleTTS
 
 
 def get_providers(config: dict) -> tuple[BaseSTT, BaseTTS, BaseLLM]:
