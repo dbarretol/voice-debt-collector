@@ -74,13 +74,13 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
   - El prompt debe instruir al agente a NO revelar montos mientras la identidad no esté verificada
   - _Requirements: 5.1, 5.6, 7.5, 10.1, 10.5, 11.1, 11.2, 11.3, 11.4, 11.6_
 
-- [ ] 8. Implementar `main.py` — Worker entrypoint
-  - [ ] 8.1 Llamar `load_dotenv()` al inicio, leer `config.yaml` con `pyyaml`
+- [x] 8. Implementar `main.py` — Worker entrypoint
+  - [x] 8.1 Llamar `load_dotenv()` al inicio, leer `config.yaml` con `pyyaml`
     - Validar variables de entorno requeridas (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `GOOGLE_CLOUD_PROJECT`)
     - Registrar en consola la URL de LiveKit y el nombre del agente al iniciar
     - Si falta una variable requerida, registrar error descriptivo y detener la inicialización
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 13.4, 13.5_
-  - [ ] 8.2 Definir `async def entrypoint(ctx: JobContext)`
+  - [x] 8.2 Definir `async def entrypoint(ctx: JobContext)`
     - Instanciar `CallSession` y llamar `await session.load_debtor(ctx.room.name)`
     - Si `session.deudor_data is None`, notificar al deudor y terminar la sesión cortésmente
     - Instanciar providers via `ProviderFactory` y construir `VoicePipelineAgent` con STT, TTS, LLM, VAD (Silero)
@@ -88,7 +88,7 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
     - Registrar las tools del LLM: `get_debt_info`, `calculate_discount`, `register_payment_plan`, `schedule_callback`, `escalate_to_human`
     - Hacer `await asyncio.sleep(1)` antes del primer `assistant.say()` con saludo inicial
     - _Requirements: 1.5, 2.5, 3.4, 3.5, 4.1, 4.4, 4.5, 5.5, 8.8, 10.4, 11.5, 14.2_
-  - [ ] 8.3 Registrar el worker con `WorkerOptions` y llamar `agents.cli.run_app`
+  - [x] 8.3 Registrar el worker con `WorkerOptions` y llamar `agents.cli.run_app`
     - _Requirements: 1.1, 1.5_
 
 - [ ] 9. Checkpoint final — Integración completa
