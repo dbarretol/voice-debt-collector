@@ -68,7 +68,7 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
 - [x] 6. Checkpoint — Verificar tools y session
   - Asegurarse de que todas las tools retornan los dicts correctos y que `CallSession` carga datos desde SQLite. Preguntar al usuario si hay dudas antes de continuar.
 
-- [ ] 7. Implementar `prompt.py` — System Prompt
+- [x] 7. Implementar `prompt.py` — System Prompt
   - Crear función `build_system_prompt(session: CallSession) -> str`
   - Inyectar nombre del deudor (si está verificado), políticas de negocio (descuento máx. 15%, planes válidos), triggers de escalado, instrucciones de tono empático en español, y estado de verificación de identidad
   - El prompt debe instruir al agente a NO revelar montos mientras la identidad no esté verificada
