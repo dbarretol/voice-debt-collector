@@ -44,10 +44,27 @@ class GoogleSTT(BaseSTT):
 
 class GoogleTTS(BaseTTS):
     def __init__(self, config: dict) -> None:
-        self._language = config.get("google", {}).get("tts_language", "es-ES")
+        google_cfg = config.get("google", {})
+        self._language = google_cfg.get("tts_language", "es-US")
+        self._voice_name = google_cfg.get("tts_voice_name", "es-US-Studio-B")
+        self._model_name = google_cfg.get("tts_model_name", "gemini-2.5-flash-tts")
+        self._gender = google_cfg.get("tts_gender", "male")
+        self._speaking_rate = google_cfg.get("tts_speaking_rate", 1.0)
+        self._location = google_cfg.get("tts_location", "global")
+        self._prompt = google_cfg.get("tts_prompt")  # optional style prompt
 
     def create(self) -> google.TTS:
-        return google.TTS(language=self._language)
+        kwargs: dict = dict(
+            language=self._language,
+            voice_name=self._voice_name,
+            model_name=self._model_name,
+            gender=self._gender,
+            speaking_rate=self._speaking_rate,
+            location=self._location,
+        )
+        if self._prompt:
+            kwargs["prompt"] = self._prompt
+        return google.TTS(**kwargs)
 
 
 class GoogleLLM(BaseLLM):

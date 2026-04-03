@@ -9,7 +9,13 @@ google:
   stt_language: "es-419"
   stt_model: "latest_long"       # opciones: latest_long, latest_short, chirp, chirp_2, chirp_3
   stt_location: "global"         # usar región específica si se necesita menor latencia
-  tts_language: "es-ES"
+  tts_language: "es-US"
+  tts_voice_name: "es-US-Studio-B"   # see https://cloud.google.com/text-to-speech/docs/voices
+  tts_model_name: "gemini-2.5-flash-tts"
+  tts_gender: "male"
+  tts_speaking_rate: 1.0             # range: 0.25 to 4.0
+  tts_location: "global"
+  tts_prompt: ""                     # optional: style prompt for Gemini TTS (e.g. "Speak in a calm, professional tone")
   llm_model: "gemini-2.0-flash-001"
   llm_location: "us-central1"
   llm_project: ""          # leave empty to use GOOGLE_CLOUD_PROJECT env var
