@@ -55,6 +55,20 @@ class GoogleLLM(BaseLLM):
         google_cfg = config.get("google", {})
         self._model = google_cfg.get("llm_model", "gemini-2.0-flash-001")
         self._location = google_cfg.get("llm_location", "us-central1")
+        self._project = google_cfg.get("llm_project") or None
+        self._temperature = google_cfg.get("llm_temperature")
+        self._max_output_tokens = google_cfg.get("llm_max_output_tokens")
 
     def create(self) -> google.LLM:
-        return google.LLM(model=self._model, vertexai=True, location=self._location)
+        kwargs: dict = dict(
+            model=self._model,
+            vertexai=True,
+            location=self._location,
+        )
+        if self._project:
+            kwargs["project"] = self._project
+        if self._temperature is not None:
+            kwargs["temperature"] = self._temperature
+        if self._max_output_tokens is not None:
+            kwargs["max_output_tokens"] = self._max_output_tokens
+        return google.LLM(**kwargs)

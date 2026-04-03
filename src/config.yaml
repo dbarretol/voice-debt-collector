@@ -12,6 +12,8 @@ google:
   tts_language: "es-ES"
   llm_model: "gemini-2.0-flash-001"
   llm_location: "us-central1"
+  llm_project: ""          # leave empty to use GOOGLE_CLOUD_PROJECT env var
+  llm_temperature: 0.3     # low temp for deterministic collections responses
 
 business:
   max_discount_percent: 15.0
