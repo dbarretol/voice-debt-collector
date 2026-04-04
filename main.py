@@ -96,8 +96,8 @@ def initialize() -> dict | None:
 def _build_agent(session: CallSession, config: dict) -> Agent:
     """Construye el Agent con providers y tools del LLM registradas.
     
-    Usamos una función lambda para que el prompt se reconstruya dinámicamente
-    en cada turno del LLM basándose en el estado de la sesión (ej: identidad verificada).
+    Nota: en esta versión de LiveKit Agents, `instructions` debe ser un string
+    (o un objeto Instructions), no una función/callable.
     """
     logger.debug("Inicializando providers STT/TTS/LLM...")
     stt_provider, tts_provider, llm_provider = get_providers(config)
@@ -111,7 +111,7 @@ def _build_agent(session: CallSession, config: dict) -> Agent:
     )
 
     return Agent(
-        instructions=lambda _: build_system_prompt(session),
+        instructions=build_system_prompt(session),
         stt=stt,
         tts=tts,
         llm=llm,
@@ -129,7 +129,6 @@ def _build_agent(session: CallSession, config: dict) -> Agent:
 def prewarm(proc: agents.JobProcess):
     """Pre-carga los modelos de IA en memoria para reducir la latencia inicial."""
     proc.userdata["vad"] = silero.VAD.load()
-    proc.userdata["turn_detector"] = multilingual.MultilingualModel()
 
 
 async def entrypoint(ctx: JobContext) -> None:
@@ -186,9 +185,9 @@ async def entrypoint(ctx: JobContext) -> None:
         # Configuración avanzada de sesión (Detección de interrupciones mejorada)
         agent_session = AgentSession(
             vad=ctx.proc.userdata["vad"],
-            turn_handling=agents.voice.TurnHandlingOptions(
-                turn_detector=ctx.proc.userdata["turn_detector"]
-            ),
+            turn_handling={
+                "turn_detection": multilingual.MultilingualModel()
+            },
             userdata=session
         )
 
