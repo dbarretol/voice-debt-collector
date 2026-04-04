@@ -91,13 +91,22 @@ def _build_agent(session: CallSession, config: dict) -> Agent:
     funciones sueltas (no métodos de clase). Cada función tiene context: RunContext
     como primer parámetro, requerido por el SDK.
     """
+    logger.debug("Inicializando providers STT/TTS/LLM...")
     stt_provider, tts_provider, llm_provider = get_providers(config)
+
+    stt = stt_provider.create()
+    tts = tts_provider.create()
+    llm = llm_provider.create()
+    logger.info(
+        "Providers inicializados: STT=%s, TTS=%s, LLM=%s",
+        type(stt).__name__, type(tts).__name__, type(llm).__name__,
+    )
 
     return Agent(
         instructions=build_system_prompt(session),
-        stt=stt_provider.create(),
-        tts=tts_provider.create(),
-        llm=llm_provider.create(),
+        stt=stt,
+        tts=tts,
+        llm=llm,
         tools=[
             function_tool(get_debt_info),
             function_tool(calculate_discount),
@@ -110,6 +119,7 @@ def _build_agent(session: CallSession, config: dict) -> Agent:
 
 async def entrypoint(ctx: JobContext) -> None:
     """Entrypoint principal del agente de cobranzas."""
+    logger.info("Iniciando entrypoint para sala: %s", ctx.room.name)
     config = load_config()
 
     # Req 4.1: cargar datos del deudor usando el nombre de la sala como deudor_id
@@ -119,12 +129,16 @@ async def entrypoint(ctx: JobContext) -> None:
     # Req 4.5: si no se encuentra el deudor, notificar y terminar cortésmente
     if session.deudor_data is None:
         logger.warning("No se encontró deudor para la sala: %s", ctx.room.name)
+        stt_provider, tts_provider, llm_provider = get_providers(config)
         no_info_agent = Agent(
             instructions=(
                 "Eres un agente de cobranzas. No se encontró información para esta llamada. "
                 "Informa al deudor amablemente que no se encontró información asociada "
                 "a esta llamada y despídete cortésmente."
             ),
+            stt=stt_provider.create(),
+            tts=tts_provider.create(),
+            llm=llm_provider.create(),
         )
         agent_session = AgentSession(vad=silero.VAD.load())
         await agent_session.start(room=ctx.room, agent=no_info_agent)
@@ -137,24 +151,36 @@ async def entrypoint(ctx: JobContext) -> None:
         )
         return
 
-    # Req 2.5, 3.4: instanciar providers y construir el agente con STT, TTS, LLM, VAD
-    agent = _build_agent(session, config)
-    agent_session = AgentSession(vad=silero.VAD.load())
-    await agent_session.start(room=ctx.room, agent=agent)
-
-    # Req 11.5: esperar 1 segundo antes del saludo inicial
-    await asyncio.sleep(1)
-
-    # Req 11.1: saludo inicial en español solicitando verificación de identidad
-    nombre = session.deudor_data.get("nombre", "")
-    await agent_session.generate_reply(
-        instructions=(
-            f"Saluda cordialmente al deudor{' ' + nombre if nombre else ''} "
-            "en español. Preséntate como el asistente de gestión de cobranzas y "
-            "solicita los últimos 4 dígitos de su DNI para verificar su identidad "
-            "antes de continuar."
-        )
+    logger.info(
+        "Deudor cargado: id=%s, nombre=%s",
+        session.deudor_data.get("id"),
+        session.deudor_data.get("nombre"),
     )
+
+    try:
+        # Req 2.5, 3.4: instanciar providers y construir el agente con STT, TTS, LLM, VAD
+        agent = _build_agent(session, config)
+        agent_session = AgentSession(vad=silero.VAD.load())
+        await agent_session.start(room=ctx.room, agent=agent)
+        logger.info("AgentSession iniciada para sala: %s", ctx.room.name)
+
+        # Req 11.5: esperar 1 segundo antes del saludo inicial
+        await asyncio.sleep(1)
+
+        # Req 11.1: saludo inicial en español solicitando verificación de identidad
+        nombre = session.deudor_data.get("nombre", "")
+        logger.debug("Generando saludo inicial para: %s", nombre or "(sin nombre)")
+        await agent_session.generate_reply(
+            instructions=(
+                f"Saluda cordialmente al deudor{' ' + nombre if nombre else ''} "
+                "en español. Preséntate como el asistente de gestión de cobranzas y "
+                "solicita los últimos 4 dígitos de su DNI para verificar su identidad "
+                "antes de continuar."
+            )
+        )
+    except Exception:
+        logger.exception("Error inesperado en entrypoint para sala: %s", ctx.room.name)
+        raise
 
 
 if __name__ == "__main__":
