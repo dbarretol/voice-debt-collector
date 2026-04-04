@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "livekit-agents[google,silero,turn-detector]>=1.5.1",
+    "livekit-plugins-noise-cancellation>=0.2.2",
     "python-dotenv>=1.2.2",
     "pyyaml>=6.0.3",
 ]

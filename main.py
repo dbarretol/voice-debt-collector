@@ -13,8 +13,16 @@ import sys
 import yaml
 from dotenv import load_dotenv
 from livekit import agents
-from livekit.agents import Agent, AgentSession, JobContext, WorkerOptions, function_tool
-from livekit.plugins import silero
+from livekit.agents import (
+    Agent,
+    AgentSession,
+    JobContext,
+    WorkerOptions,
+    function_tool,
+    room_io,
+)
+from livekit.plugins import noise_cancellation, silero
+from livekit.plugins.turn_detector import multilingual
 
 from src.prompt import build_system_prompt
 from src.providers.factory import get_providers
@@ -119,6 +127,12 @@ def _build_agent(session: CallSession, config: dict) -> Agent:
     )
 
 
+def prewarm(proc: agents.JobProcess):
+    """Pre-carga los modelos de IA en memoria para reducir la latencia inicial."""
+    proc.userdata["vad"] = silero.VAD.load()
+    proc.userdata["turn_detector"] = multilingual.MultilingualModel()
+
+
 async def entrypoint(ctx: JobContext) -> None:
     """Entrypoint principal del agente de cobranzas."""
     logger.info("Iniciando entrypoint para sala: %s", ctx.room.name)
@@ -145,7 +159,10 @@ async def entrypoint(ctx: JobContext) -> None:
             tts=tts_provider.create(),
             llm=llm_provider.create(),
         )
-        agent_session = AgentSession(vad=silero.VAD.load(), userdata=session)
+        agent_session = AgentSession(
+            vad=ctx.proc.userdata["vad"], 
+            userdata=session
+        )
         await agent_session.start(room=ctx.room, agent=no_info_agent)
         await asyncio.sleep(1)
         await agent_session.generate_reply(
@@ -165,7 +182,14 @@ async def entrypoint(ctx: JobContext) -> None:
     try:
         # Req 2.5, 3.4: instanciar providers y construir el agente con STT, TTS, LLM, VAD
         agent = _build_agent(session, config)
-        agent_session = AgentSession(vad=silero.VAD.load(), userdata=session)
+        session.agent = agent  # Guardar referencia para que las tools puedan actualizar instructions
+        
+        # Configuración avanzada de sesión (Detección de interrupciones mejorada)
+        agent_session = AgentSession(
+            vad=ctx.proc.userdata["vad"],
+            turn_detection=ctx.proc.userdata["turn_detector"],
+            userdata=session
+        )
 
         # Telemetría básica de eventos
         @agent_session.on("llm_response_start")
@@ -184,7 +208,16 @@ async def entrypoint(ctx: JobContext) -> None:
         def _tts_start(_):
             logger.info("--- TTS empezó a hablar ---")
 
-        await agent_session.start(room=ctx.room, agent=agent)
+        # Configuración de audio con cancelación de ruido
+        audio_in_opts = room_io.AudioInputOptions(
+            noise_cancellation=noise_cancellation.BVC()
+        )
+
+        await agent_session.start(
+            room=ctx.room, 
+            agent=agent,
+            room_options=room_io.RoomOptions(audio_input=audio_in_opts)
+        )
         logger.info("AgentSession iniciada para sala: %s", ctx.room.name)
 
         # Req 11.5: esperar 1 segundo antes del saludo inicial
@@ -210,4 +243,4 @@ if __name__ == "__main__":
     config = initialize()
     if config is None:
         sys.exit(1)
-    agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint))
+    agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))

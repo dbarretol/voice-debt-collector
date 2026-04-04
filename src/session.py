@@ -17,6 +17,7 @@ class CallSession:
     deudor_data: dict | None = None
     identity_verified: bool = False
     identity_attempts: int = 0
+    agent: any = None  # Referencia al objeto Agent de LiveKit
 
     async def load_debtor(self, room_name: str, config: dict) -> None:
         """

@@ -60,20 +60,16 @@ async def verify_identity(context: RunContext, dni_digits: str) -> dict:
         session.identity_verified = True
         logger.info("Identidad verificada exitosamente para: %s", session.deudor_id)
         
-        # Intentar actualizar las instrucciones del agente si están disponibles en esta versión del SDK
-        try:
-            from src.prompt import build_system_prompt
-            new_prompt = build_system_prompt(session)
-            # En algunas versiones de livekit-agents, las instrucciones se actualizan en el objeto llm o agent_session
-            if hasattr(context, "agent") and context.agent:
-                context.agent.instructions = new_prompt
-                logger.debug("Prompt actualizado en context.agent")
-            else:
-                # Fallback: el LLM suele recibir el prompt actualizado en el siguiente turno si es dinámico,
-                # pero aquí forzamos el log para saber que no pudimos inyectarlo directamente.
-                logger.warning("No se pudo inyectar el prompt directamente (context.agent no disponible)")
-        except Exception as e:
-            logger.debug("Error no crítico al intentar actualizar prompt: %s", e)
+        # Actualizar instructions si el objeto agent está vinculado a la sesión
+        if session.agent:
+            try:
+                from src.prompt import build_system_prompt
+                session.agent.instructions = build_system_prompt(session)
+                logger.info("--- Prompt del agente actualizado a estado VERIFICADO ---")
+            except Exception as e:
+                logger.error("Error al actualizar prompt: %s", e)
+        else:
+            logger.warning("No se pudo actualizar el prompt (session.agent es None)")
             
         return {"verified": True}
     else:
