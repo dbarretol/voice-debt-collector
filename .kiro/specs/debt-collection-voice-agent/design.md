@@ -178,10 +178,27 @@ class BaseLLM(ABC):
 
 ### `providers/google.py` — Implementación Google Cloud
 
-Implementa `BaseSTT`, `BaseTTS`, `BaseLLM` usando:
-- `livekit.plugins.google.STT` (Speech-to-Text Streaming, `es-419`)
-- `livekit.plugins.google.TTS` (Text-to-Speech, español)
-- `livekit.plugins.google.LLM` (Vertex AI, modelo desde `config.yaml`)
+Implementa `BaseSTT`, `BaseTTS`, `BaseLLM` usando los plugins oficiales de LiveKit.
+
+**GoogleSTT** — instancia `livekit.plugins.google.STT` con:
+```python
+livekit.plugins.google.STT(
+    languages="es-419",          # idioma principal; acepta lista para multilingual
+    detect_language=False,       # fijo en español, no necesitamos detección automática
+    interim_results=True,        # resultados parciales para baja latencia
+    punctuate=True,              # puntuación automática
+    model="latest_long",         # modelo recomendado para conversación larga
+    location="global",           # leído desde config.yaml (google.location)
+    min_confidence_threshold=0.65,
+    use_streaming=True,          # streaming obligatorio para voz en tiempo real
+    # credentials_info y credentials_file NO se pasan → usa ADC automáticamente
+)
+```
+Nota: al no pasar `credentials_info` ni `credentials_file`, el plugin llama internamente a `gauth_default()` (ADC). Si ADC no está configurado, lanza `ValueError` descriptivo — no requiere manejo adicional en nuestro código.
+
+**GoogleTTS** — instancia `livekit.plugins.google.TTS` con voz en español (`es-ES` o `es-419`), leída desde `config.yaml`.
+
+**GoogleLLM** — instancia `livekit.plugins.google.LLM` con modelo y location leídos desde `config.yaml` (`google.llm_model`, `google.location`).
 
 ### `providers/factory.py` — ProviderFactory
 
@@ -298,9 +315,11 @@ provider: "google"
 
 google:
   stt_language: "es-419"
+  stt_model: "latest_long"       # opciones: latest_long, latest_short, chirp, chirp_2, chirp_3
+  stt_location: "global"         # usar región específica si se necesita latencia menor
   tts_language: "es-ES"
   llm_model: "gemini-2.0-flash-001"
-  location: "us-central1"
+  llm_location: "us-central1"
 
 business:
   max_discount_percent: 15.0

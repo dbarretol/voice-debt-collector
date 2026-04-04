@@ -7,16 +7,16 @@ provider: "google"
 
 google:
   stt_language: "es-419"
-  stt_model: "latest_long"       # opciones: latest_long, latest_short, chirp, chirp_2, chirp_3
-  stt_location: "global"         # usar región específica si se necesita menor latencia
+  stt_model: "chirp_2"           # opciones: chirp, chirp_2, chirp_3 — chirp_2 requiere ubicación regional
+  stt_location: "us-central1"   # chirp_2 no está disponible en "global", requiere región específica
   tts_language: "es-US"
-  tts_voice_name: "es-US-Studio-B"   # see https://cloud.google.com/text-to-speech/docs/voices
-  tts_model_name: "gemini-2.5-flash-tts"
+  tts_voice_name: "es-US-Chirp3-HD-Charon"  # Chirp3 HD es el único que soporta streaming
+  tts_model_name: "chirp_3"                  # gemini-2.5-flash-tts no soporta streaming synthesis
   tts_gender: "male"
   tts_speaking_rate: 1.0             # range: 0.25 to 4.0
   tts_location: "global"
   tts_prompt: ""                     # optional: style prompt for Gemini TTS (e.g. "Speak in a calm, professional tone")
-  llm_model: "gemini-2.0-flash-001"
+  llm_model: "gemini-2.5-flash"  # gemini-3-flash-preview requiere acceso especial no disponible en este proyecto
   llm_location: "us-central1"
   llm_project: ""          # leave empty to use GOOGLE_CLOUD_PROJECT env var
   llm_temperature: 0.3     # low temp for deterministic collections responses

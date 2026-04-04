@@ -122,9 +122,12 @@ async def entrypoint(ctx: JobContext) -> None:
     logger.info("Iniciando entrypoint para sala: %s", ctx.room.name)
     config = load_config()
 
-    # Req 4.1: cargar datos del deudor usando el nombre de la sala como deudor_id
+    # En modo demo, el deudor_id se lee desde config.yaml (agent.demo_debtor_id).
+    deudor_id = config.get("agent", {}).get("demo_debtor_id") or ctx.room.name
+    logger.info("Cargando deudor: %s", deudor_id)
+
     session = CallSession()
-    await session.load_debtor(ctx.room.name, config)
+    await session.load_debtor(deudor_id, config)
 
     # Req 4.5: si no se encuentra el deudor, notificar y terminar cortésmente
     if session.deudor_data is None:

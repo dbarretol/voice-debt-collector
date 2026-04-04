@@ -91,7 +91,7 @@ Implementación incremental del agente de voz conversacional en Python 3.12 con 
   - [x] 8.3 Registrar el worker con `WorkerOptions` y llamar `agents.cli.run_app`
     - _Requirements: 1.1, 1.5_
 
-- [ ] 9. Checkpoint final — Integración completa
+- [x] 9. Checkpoint final — Integración completa
   - Verificar que `uv run python .\main.py dev` inicia el worker sin errores en PowerShell
   - Confirmar que el agente se conecta a LiveKit Cloud y responde en español
   - Asegurarse de que todas las tools están registradas y accesibles desde el LLM
