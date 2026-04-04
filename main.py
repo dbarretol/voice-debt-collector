@@ -25,6 +25,7 @@ from src.tools import (
     get_debt_info,
     register_payment_plan,
     schedule_callback,
+    verify_identity,
 )
 
 # Req 13.4: load_dotenv() al inicio, antes de acceder a cualquier variable de entorno
@@ -108,6 +109,7 @@ def _build_agent(session: CallSession, config: dict) -> Agent:
         tts=tts,
         llm=llm,
         tools=[
+            function_tool(verify_identity),
             function_tool(get_debt_info),
             function_tool(calculate_discount),
             function_tool(register_payment_plan),
@@ -143,7 +145,7 @@ async def entrypoint(ctx: JobContext) -> None:
             tts=tts_provider.create(),
             llm=llm_provider.create(),
         )
-        agent_session = AgentSession(vad=silero.VAD.load())
+        agent_session = AgentSession(vad=silero.VAD.load(), userdata=session)
         await agent_session.start(room=ctx.room, agent=no_info_agent)
         await asyncio.sleep(1)
         await agent_session.generate_reply(
@@ -163,7 +165,25 @@ async def entrypoint(ctx: JobContext) -> None:
     try:
         # Req 2.5, 3.4: instanciar providers y construir el agente con STT, TTS, LLM, VAD
         agent = _build_agent(session, config)
-        agent_session = AgentSession(vad=silero.VAD.load())
+        agent_session = AgentSession(vad=silero.VAD.load(), userdata=session)
+
+        # Telemetría básica de eventos
+        @agent_session.on("llm_response_start")
+        def _llm_start(_):
+            ctx.userdata["llm_start"] = asyncio.get_event_loop().time()
+            logger.info("--- LLM empezó a generar respuesta ---")
+
+        @agent_session.on("llm_response_finished")
+        def _llm_finish(_):
+            start = ctx.userdata.get("llm_start", 0)
+            if start:
+                duration = (asyncio.get_event_loop().time() - start) * 1000
+                logger.info("--- LLM terminó respuesta en %.2fms ---", duration)
+
+        @agent_session.on("tts_speech_started")
+        def _tts_start(_):
+            logger.info("--- TTS empezó a hablar ---")
+
         await agent_session.start(room=ctx.room, agent=agent)
         logger.info("AgentSession iniciada para sala: %s", ctx.room.name)
 

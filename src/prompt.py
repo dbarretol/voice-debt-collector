@@ -29,10 +29,13 @@ La identidad del deudor ha sido VERIFICADA exitosamente.
 Nombre del deudor: {nombre}
 Puedes revelar información de deuda, montos, planes de pago y cualquier dato financiero relevante."""
     else:
-        identity_section = """## Estado de identidad
-La identidad del deudor AÚN NO ha sido verificada.
-DEBES solicitar los últimos 4 dígitos del DNI antes de revelar cualquier monto, plan de pago o información financiera.
-Puedes responder preguntas generales, pero NO reveles montos, saldos, días de mora ni ningún dato financiero del deudor hasta que la identidad esté verificada."""
+        identity_section = """## Flujo de verificación de identidad
+Sigue este flujo estrictamente:
+1. Solicita al deudor los últimos 4 dígitos de su DNI.
+2. Cuando el deudor los proporcione, invoca INMEDIATAMENTE la tool `verify_identity` con los dígitos que dijo.
+3. Si `verify_identity` retorna `{{"verified": true}}`: la identidad está confirmada, puedes continuar con la gestión de cobranza.
+4. Si `verify_identity` retorna `{{"verified": false}}`: informa que no coincide y pide que lo intente de nuevo. Después de 3 intentos fallidos, escala a un agente humano.
+IMPORTANTE: NO compares los dígitos manualmente. SIEMPRE usa la tool `verify_identity`."""
 
     prompt = f"""Eres un agente de voz de cobranzas profesional que trabaja para una empresa de gestión de deudas.
 Atiendes llamadas telefónicas en español y ayudas a los deudores a resolver sus obligaciones de pago.

@@ -2,6 +2,7 @@ agent:
   name: "agente-cobranzas"
   language: "es-419"
   greeting_delay_seconds: 1
+  demo_debtor_id: "deudor-001"   # cambiar para probar otro deudor: deudor-001 .. deudor-005
 
 provider: "google"
 
@@ -16,7 +17,7 @@ google:
   tts_speaking_rate: 1.0             # range: 0.25 to 4.0
   tts_location: "global"
   tts_prompt: ""                     # optional: style prompt for Gemini TTS (e.g. "Speak in a calm, professional tone")
-  llm_model: "gemini-2.5-flash"  # gemini-3-flash-preview requiere acceso especial no disponible en este proyecto
+  llm_model: "gemini-2.5-flash"
   llm_location: "us-central1"
   llm_project: ""          # leave empty to use GOOGLE_CLOUD_PROJECT env var
   llm_temperature: 0.3     # low temp for deterministic collections responses
