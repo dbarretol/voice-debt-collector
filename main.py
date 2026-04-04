@@ -95,10 +95,9 @@ def initialize() -> dict | None:
 
 def _build_agent(session: CallSession, config: dict) -> Agent:
     """Construye el Agent con providers y tools del LLM registradas.
-
-    Las tools se crean programáticamente con function_tool() ya que son
-    funciones sueltas (no métodos de clase). Cada función tiene context: RunContext
-    como primer parámetro, requerido por el SDK.
+    
+    Usamos una función lambda para que el prompt se reconstruya dinámicamente
+    en cada turno del LLM basándose en el estado de la sesión (ej: identidad verificada).
     """
     logger.debug("Inicializando providers STT/TTS/LLM...")
     stt_provider, tts_provider, llm_provider = get_providers(config)
@@ -112,7 +111,7 @@ def _build_agent(session: CallSession, config: dict) -> Agent:
     )
 
     return Agent(
-        instructions=build_system_prompt(session),
+        instructions=lambda _: build_system_prompt(session),
         stt=stt,
         tts=tts,
         llm=llm,
@@ -182,12 +181,14 @@ async def entrypoint(ctx: JobContext) -> None:
     try:
         # Req 2.5, 3.4: instanciar providers y construir el agente con STT, TTS, LLM, VAD
         agent = _build_agent(session, config)
-        session.agent = agent  # Guardar referencia para que las tools puedan actualizar instructions
+        session.agent = agent  # Guardar referencia (aunque instructions ya es dinámico)
         
         # Configuración avanzada de sesión (Detección de interrupciones mejorada)
         agent_session = AgentSession(
             vad=ctx.proc.userdata["vad"],
-            turn_detection=ctx.proc.userdata["turn_detector"],
+            turn_handling=agents.voice.TurnHandlingOptions(
+                turn_detector=ctx.proc.userdata["turn_detector"]
+            ),
             userdata=session
         )
 
