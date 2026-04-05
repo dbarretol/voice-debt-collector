@@ -15,7 +15,7 @@ class GoogleSTT(BaseSTT):
     def __init__(self, config: dict) -> None:
         google_cfg = config.get("google", {})
         self._language = google_cfg.get("stt_language", "es-419")
-        self._model = google_cfg.get("stt_model", "latest_long")
+        self._model = google_cfg.get("stt_model", "chirp_2")
         self._location = google_cfg.get("stt_location", "global")
 
     def create(self) -> google.STT:
