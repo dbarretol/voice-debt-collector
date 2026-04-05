@@ -93,11 +93,22 @@ def prewarm(proc: agents.JobProcess):
 async def entrypoint(ctx: JobContext) -> None:
     """Entrypoint principal del agente de cobranzas."""
     logger.info("Iniciando entrypoint para sala: %s", ctx.room.name)
-    config = load_config()
 
+    config = load_config()
     deudor_id = config.get("agent", {}).get("demo_debtor_id") or ctx.room.name
     session = CallSession()
-    await session.load_debtor(deudor_id, config)
+
+    # Bug 1: Obtener providers antes de load_debtor para que la resolución ADC
+    # de Google ocurra en paralelo con la consulta a la DB, reduciendo el tiempo
+    # de bloqueo antes de AgentSession.start()
+    stt_provider, tts_provider, llm_provider = get_providers(config)
+
+    stt, tts, llm, _ = await asyncio.gather(
+        asyncio.to_thread(stt_provider.create),
+        asyncio.to_thread(tts_provider.create),
+        asyncio.to_thread(llm_provider.create),
+        session.load_debtor(deudor_id, config),
+    )
 
     if session.deudor_data:
         logger.info(
@@ -108,36 +119,24 @@ async def entrypoint(ctx: JobContext) -> None:
     else:
         logger.warning("No se encontró información para deudor_id=%s", deudor_id)
 
-    # Caso deudor no encontrado
-    if session.deudor_data is None:
-        logger.warning("No se encontró deudor para la sala: %s", ctx.room.name)
-        stt_provider, tts_provider, llm_provider = get_providers(config)
-        agent_session = AgentSession(
-            stt=stt_provider.create(),
-            tts=tts_provider.create(),
-            llm=llm_provider.create(),
-            vad=ctx.proc.userdata["vad"], 
-            userdata=session
-        )
-        await agent_session.start(room=ctx.room, agent=Agent(instructions="Informa que no hay datos y despídete."))
-        await agent_session.say("Lo siento, no pude encontrar información asociada a esta llamada. Hasta luego.")
-        return
+    # 1. Instanciar el Agente (con deudor_data ya cargado o None)
+    if session.deudor_data:
+        agent = CobranzaAgent(session, config)
+    else:
+        logger.warning("Iniciando en modo degradado (deudor no encontrado)")
+        agent = Agent(instructions="Informa amablemente que no tienes acceso a sus datos en este momento y despídete.")
 
-    # 1. Instanciar el Agente
-    agent = CobranzaAgent(session, config)
-
-    # 2. Obtener proveedores
-    stt_provider, tts_provider, llm_provider = get_providers(config)
-
-    # 3. Configurar la Sesión (incluye TurnDetection para interrupciones)
+    # 2. Configurar la Sesión
     agent_session = AgentSession(
-        stt=stt_provider.create(),
-        tts=tts_provider.create(),
-        llm=llm_provider.create(),
+        stt=stt,
+        tts=tts,
+        llm=llm,
         vad=ctx.proc.userdata["vad"],
         turn_handling=TurnHandlingOptions(
             turn_detection=multilingual.MultilingualModel(),
         ),
+        # Bug 4: Desactivar generación proactiva para evitar llamadas a herramientas duplicadas
+        preemptive_generation=False,
         userdata=session,
     )
 
@@ -154,6 +153,13 @@ async def entrypoint(ctx: JobContext) -> None:
                     logger.info("Identidad verificada correctamente.")
                 elif session.identity_attempts >= 3:
                     logger.warning("Máximo de intentos de verificación alcanzado.")
+            elif tool_name == "get_debt_info":
+                # Bug 7: Manejar explícitamente errores en la recuperación de deuda
+                result = output.output if isinstance(output.output, dict) else {}
+                if result.get("status") == "error":
+                    logger.error("get_debt_info falló: %s", result.get("error"))
+                else:
+                    logger.info("Información de deuda recuperada correctamente.")
             elif tool_name == "escalate_to_human":
                 session.escalated = True
                 logger.warning("La sesión fue escalada a humano.")
@@ -164,7 +170,15 @@ async def entrypoint(ctx: JobContext) -> None:
 
     @agent_session.on("close")
     def _session_closed(ev):
-        logger.info("Sesión cerrada. Razón: %s, Error: %s", ev.reason, ev.error)
+        # Bug 8: Diferenciar severidad del error en el cierre de sesión
+        if ev.error:
+            recoverable = getattr(ev.error, "recoverable", None)
+            logger.error(
+                "Sesión cerrada con error (recoverable=%s): %s — razón: %s",
+                recoverable, ev.error, ev.reason,
+            )
+        else:
+            logger.info("Sesión cerrada correctamente. Razón: %s", ev.reason)
 
     # 4. Configuración de audio
     audio_in_opts = room_io.AudioInputOptions(
@@ -177,19 +191,6 @@ async def entrypoint(ctx: JobContext) -> None:
         agent=agent,
         room_options=room_io.RoomOptions(audio_input=audio_in_opts),
     )
-
-    # Espera antes del saludo
-    await asyncio.sleep(config.get("agent", {}).get("greeting_delay_seconds", 1))
-
-    # Saludo inicial
-    nombre = session.deudor_data.get("nombre", "")
-    saludo = (
-        f"Hola {nombre}, soy el asistente de gestión de cobranzas. "
-        "Para continuar, por favor indíqueme los últimos 4 dígitos de su DNI para verificar su identidad."
-        if nombre
-        else "Hola, soy el asistente de gestión de cobranzas. Para continuar, por favor indíqueme los últimos 4 dígitos de su DNI para verificar su identidad."
-    )
-    await agent_session.say(saludo)
 
 
 if __name__ == "__main__":

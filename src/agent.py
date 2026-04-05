@@ -11,6 +11,19 @@ class CobranzaAgent(Agent):
         self.config = config
         self.logic = CobranzaToolsLogic(session, config)
 
+    async def on_enter(self) -> None:
+        """Saludo inicial cuando el agente entra a la sesión."""
+        nombre = self.call_session.deudor_data.get("nombre", "") if self.call_session.deudor_data else ""
+        greeting = (
+            f"Hola {nombre}, soy el asistente de gestión de cobranzas. "
+            "Para continuar, por favor indíqueme los últimos 4 dígitos de su DNI para verificar su identidad."
+            if nombre
+            else "Hola, soy el asistente de gestión de cobranzas. "
+                 "Para continuar, por favor indíqueme los últimos 4 dígitos de su DNI para verificar su identidad."
+        )
+        # allow_interruptions=False asegura que el saludo se escuche completo
+        await self.session.say(greeting, allow_interruptions=False)
+
     @function_tool()
     async def verify_identity(self, context: RunContext, dni_digits: str):
         """Verifica los últimos 4 dígitos del DNI del deudor."""

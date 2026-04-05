@@ -16,6 +16,11 @@ class CobranzaToolsLogic:
         self.promise_max_days = config["business"]["promise_max_days"]
 
     async def verify_identity_logic(self, dni_digits: str) -> dict:
+        # Bug 2: Idempotency guard: ya verificado en esta sesión
+        if self.session.identity_verified:
+            logger.info("verify_identity called but identity already verified — skipping")
+            return {"status": "ok", "verified": True}
+
         logger.info("verify_identity_logic called with dni_digits=%s", dni_digits)
         expected = self.session.deudor_data.get("dni") if self.session.deudor_data else None
         provided = "".join(filter(str.isdigit, dni_digits))[-4:]
@@ -138,6 +143,16 @@ class CobranzaToolsLogic:
         return {"status": "ok", "acuerdo_id": acuerdo_id}
 
     async def schedule_callback_logic(self, fecha: str, motivo: str) -> dict:
+        # Bug 3: Validar que la fecha sea ISO 8601
+        try:
+            datetime.fromisoformat(fecha)
+        except ValueError:
+            return {
+                "status": "error",
+                "error": "La fecha debe estar en formato ISO 8601 (YYYY-MM-DD o YYYY-MM-DDTHH:MM:SS). Ejemplo: 2026-04-05"
+            }
+
+
         def _insert():
             conn = sqlite3.connect(self.db_path)
             try:
