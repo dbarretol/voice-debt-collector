@@ -20,7 +20,7 @@ google:
   llm_location: "us-central1"
   llm_project: ""          # leave empty to use GOOGLE_CLOUD_PROJECT env var
   llm_temperature: 0.3     # low temp for deterministic collections responses
-  llm_max_output_tokens: 120   # Bug 5: ~2-3 sentences; enforces brevity at the model level
+  llm_max_output_tokens: 512   # Aumentado para evitar cortes abruptos, la brevedad se controla via Prompt
 
 business:
   max_discount_percent: 15.0

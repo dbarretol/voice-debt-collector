@@ -14,13 +14,20 @@ class CobranzaAgent(Agent):
     async def on_enter(self) -> None:
         """Saludo inicial cuando el agente entra a la sesión."""
         nombre = self.call_session.deudor_data.get("nombre", "") if self.call_session.deudor_data else ""
-        greeting = (
-            f"Hola {nombre}, soy el asistente de gestión de cobranzas. "
-            "Para continuar, por favor indíqueme los últimos 4 dígitos de su DNI para verificar su identidad."
-            if nombre
-            else "Hola, soy el asistente de gestión de cobranzas. "
-                 "Para continuar, por favor indíqueme los últimos 4 dígitos de su DNI para verificar su identidad."
-        )
+        
+        if nombre:
+            greeting = (
+                f"Buenos días Sr. {nombre}, le saludamos desde el banco AnonyBank con respecto a la gestión "
+                "de una deuda que mantiene con nuestra entidad. Para continuar, por favor indíqueme los últimos "
+                "4 dígitos de su DNI para verificar su identidad."
+            )
+        else:
+            greeting = (
+                "Buenos días, le saludamos desde el banco AnonyBank con respecto a la gestión de una deuda "
+                "que mantiene con nuestra entidad. Para continuar, por favor indíqueme los últimos 4 dígitos "
+                "de su DNI para verificar su identidad."
+            )
+        
         # allow_interruptions=False asegura que el saludo se escuche completo
         await self.session.say(greeting, allow_interruptions=False)
 
