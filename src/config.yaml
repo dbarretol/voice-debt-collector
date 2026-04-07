@@ -14,7 +14,7 @@ google:
   tts_model_name: "chirp_3"                  # gemini-2.5-flash-tts no soporta streaming synthesis
   tts_gender: "male"
   tts_speaking_rate: 1.0             # range: 0.25 to 4.0
-  tts_location: "global"
+  tts_location: "us"                 #us, eu o global
   tts_prompt: ""                     # optional: style prompt for Gemini TTS (e.g. "Speak in a calm, professional tone")
   llm_model: "gemini-2.5-flash"
   llm_location: "us-central1"

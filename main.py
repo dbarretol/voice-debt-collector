@@ -142,11 +142,13 @@ async def entrypoint(ctx: JobContext) -> None:
             interruption=dict(
                 enabled=True,
                 mode="adaptive",
+                false_interruption_timeout=10.0,
             ),
         ),
         # Optimizamos la latencia activando generación proactiva.
         # Es seguro re-activarlo ahora que las herramientas tienen guardas de idempotencia (Bug 2, 3 corregidos).
         preemptive_generation=True,
+        aec_warmup_duration=None,
         userdata=session,
     )
 
@@ -202,21 +204,7 @@ async def entrypoint(ctx: JobContext) -> None:
         room_options=room_io.RoomOptions(audio_input=audio_in_opts),
     )
 
-    # 6. Saludo inicial coordinado (SofiaAgent pattern)
-    # Esperamos a que la conexión y el AEC se estabilicen antes de hablar
-    await asyncio.sleep(1)
-    
-    nombre = session.deudor_data.get("nombre", "") if session.deudor_data else ""
-    if nombre:
-        greeting_intro = f"Buenos días Sr. {nombre}, le saludamos desde el banco AnonyBank con respecto a la gestión de una deuda que mantiene con nuestra entidad."
-    else:
-        greeting_intro = "Buenos días, le saludamos desde el banco AnonyBank con respecto a la gestión de una deuda que mantiene con nuestra entidad."
-    
-    greeting_prompt = "Para continuar, por favor indíqueme los últimos 4 dígitos de su DNI para verificar su identidad."
-    
-    # Dividimos en dos partes para optimizar el streaming del TTS de Google
-    await agent_session.say(greeting_intro, allow_interruptions=False)
-    await agent_session.say(greeting_prompt, allow_interruptions=False)
+
 
 
 if __name__ == "__main__":

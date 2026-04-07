@@ -11,6 +11,21 @@ class CobranzaAgent(Agent):
         self.config = config
         self.logic = CobranzaToolsLogic(session, config)
 
+    async def on_enter(self) -> None:
+        """Saludo inicial generado por el LLM (patrón oficial LiveKit).
+        
+        Usar generate_reply() en vez de session.say() permite que el LLM
+        haga streaming token-a-token al TTS, eliminando buffer underruns
+        que causaban silencios a mitad de frase con textos largos.
+        """
+        nombre = self.call_session.deudor_data.get("nombre", "") if self.call_session.deudor_data else "el cliente"
+        self.session.generate_reply(
+            instructions=f"Saluda al deudor {nombre} de parte del banco AnonyBank, "
+            "menciónale brevemente que le llamas con respecto a la gestión de una deuda "
+            "que mantiene con la entidad, y solicítale los últimos 4 dígitos de su DNI "
+            "para verificar su identidad. Sé profesional y conciso."
+        )
+
     @function_tool()
     async def verify_identity(self, context: RunContext, dni_digits: str):
         """Verifica los últimos 4 dígitos del DNI del deudor."""
