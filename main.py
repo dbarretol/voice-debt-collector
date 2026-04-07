@@ -88,12 +88,15 @@ def initialize() -> dict | None:
 
 
 def prewarm(proc: agents.JobProcess):
-    """Pre-carga el modelo VAD en memoria para reducir la latencia inicial."""
+    """Pre-carga los modelos (VAD) para reducir la latencia inicial."""
     proc.userdata["vad"] = silero.VAD.load()
 
 
 async def entrypoint(ctx: JobContext) -> None:
     """Entrypoint principal del agente de cobranzas."""
+    # Seguridad: Conectar inmediatamente para asegurar el job ante el orquestador
+    # y evitar el timeout de 10s si la resolución ADC o DB es lenta.
+    await ctx.connect()
     logger.info("Iniciando entrypoint para sala: %s", ctx.room.name)
 
     config = load_config()
@@ -136,9 +139,14 @@ async def entrypoint(ctx: JobContext) -> None:
         vad=ctx.proc.userdata["vad"],
         turn_handling=TurnHandlingOptions(
             turn_detection=multilingual.MultilingualModel(),
+            interruption=dict(
+                enabled=True,
+                mode="adaptive",
+            ),
         ),
-        # Bug 4: Desactivar generación proactiva para evitar llamadas a herramientas duplicadas
-        preemptive_generation=False,
+        # Optimizamos la latencia activando generación proactiva.
+        # Es seguro re-activarlo ahora que las herramientas tienen guardas de idempotencia (Bug 2, 3 corregidos).
+        preemptive_generation=True,
         userdata=session,
     )
 
@@ -193,6 +201,22 @@ async def entrypoint(ctx: JobContext) -> None:
         agent=agent,
         room_options=room_io.RoomOptions(audio_input=audio_in_opts),
     )
+
+    # 6. Saludo inicial coordinado (SofiaAgent pattern)
+    # Esperamos a que la conexión y el AEC se estabilicen antes de hablar
+    await asyncio.sleep(1)
+    
+    nombre = session.deudor_data.get("nombre", "") if session.deudor_data else ""
+    if nombre:
+        greeting_intro = f"Buenos días Sr. {nombre}, le saludamos desde el banco AnonyBank con respecto a la gestión de una deuda que mantiene con nuestra entidad."
+    else:
+        greeting_intro = "Buenos días, le saludamos desde el banco AnonyBank con respecto a la gestión de una deuda que mantiene con nuestra entidad."
+    
+    greeting_prompt = "Para continuar, por favor indíqueme los últimos 4 dígitos de su DNI para verificar su identidad."
+    
+    # Dividimos en dos partes para optimizar el streaming del TTS de Google
+    await agent_session.say(greeting_intro, allow_interruptions=False)
+    await agent_session.say(greeting_prompt, allow_interruptions=False)
 
 
 if __name__ == "__main__":

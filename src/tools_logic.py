@@ -125,6 +125,25 @@ class CobranzaToolsLogic:
                     "error": f"La promesa de pago no puede superar {self.promise_max_days} días."
                 }
 
+        def _check_duplicate():
+            conn = sqlite3.connect(self.db_path)
+            try:
+                cursor = conn.cursor()
+                # Buscar acuerdos idénticos en los últimos 10 segundos
+                ten_seconds_ago = (datetime.utcnow() - timedelta(seconds=10)).isoformat()
+                cursor.execute(
+                    "SELECT id FROM acuerdos WHERE deudor_id = ? AND tipo_plan = ? AND created_at > ?",
+                    (self.session.deudor_id, tipo_plan, ten_seconds_ago),
+                )
+                return cursor.fetchone()
+            finally:
+                conn.close()
+
+        duplicate = await asyncio.to_thread(_check_duplicate)
+        if duplicate:
+            logger.info("register_payment_plan: Duplicado detectado (id=%s), omitiendo inserción.", duplicate[0])
+            return {"status": "ok", "acuerdo_id": duplicate[0], "duplicate": True}
+
         def _insert():
             conn = sqlite3.connect(self.db_path)
             try:
@@ -152,6 +171,25 @@ class CobranzaToolsLogic:
                 "error": "La fecha debe estar en formato ISO 8601 (YYYY-MM-DD o YYYY-MM-DDTHH:MM:SS). Ejemplo: 2026-04-05"
             }
 
+
+        def _check_duplicate():
+            conn = sqlite3.connect(self.db_path)
+            try:
+                cursor = conn.cursor()
+                # Buscar callbacks idénticos en los últimos 10 segundos
+                ten_seconds_ago = (datetime.utcnow() - timedelta(seconds=10)).isoformat()
+                cursor.execute(
+                    "SELECT id FROM callbacks WHERE deudor_id = ? AND fecha = ? AND created_at > ?",
+                    (self.session.deudor_id, fecha, ten_seconds_ago),
+                )
+                return cursor.fetchone()
+            finally:
+                conn.close()
+
+        duplicate = await asyncio.to_thread(_check_duplicate)
+        if duplicate:
+            logger.info("schedule_callback: Duplicado detectado (id=%s), omitiendo inserción.", duplicate[0])
+            return {"status": "ok", "callback_id": duplicate[0], "duplicate": True}
 
         def _insert():
             conn = sqlite3.connect(self.db_path)
