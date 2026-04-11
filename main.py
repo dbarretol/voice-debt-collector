@@ -2,9 +2,10 @@
 main.py — Worker entrypoint del agente de voz de cobranzas.
 
 Asegurarse de ejecutar:
-uv run python main.py download-files
+    uv run python main.py download-files
+    
 Lanza el worker de LiveKit Agents con:
-    uv run python .\\main.py dev
+    uv run python main.py dev
 """
 
 import asyncio

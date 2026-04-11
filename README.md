@@ -1,30 +1,215 @@
-Before you run the agent, make sure you've done these two steps:
+# Agente de Cobranzas por Voz
 
-1. Initialize the DB:
+Agente conversacional de voz para gestión de cobranzas construido con **LiveKit Agents**, **Google Cloud** y **SQLite**.
+
+Valida la identidad del deudor antes de revelar deuda, ofrece opciones de regularización y permite:
+
+- consultar deuda,
+- calcular descuentos,
+- registrar acuerdos,
+- programar callbacks,
+- escalar a un agente humano.
+
+---
+
+## Qué hace
+
+El flujo principal del agente es:
+
+1. saluda al cliente,
+2. solicita los últimos 4 dígitos del DNI,
+3. verifica identidad,
+4. consulta la deuda,
+5. presenta opciones de pago,
+6. registra acuerdos o agenda una devolución de llamada,
+7. escala a humano si detecta riesgo legal.
+
+```mermaid
+flowchart TD
+    A[Inicio de llamada] --> B[Solicitar 4 dígitos del DNI]
+    B --> C[verify_identity]
+    C -->|ok| D[get_debt_info]
+    C -->|fallo| B
+    D --> E[Presentar opciones]
+    E --> F[Descuento / cuotas / promesa / callback]
+    E --> G[Escalado legal]
+```
+
+---
+
+## Arquitectura
+
+El sistema está dividido en módulos simples:
+
+- **`main.py`**: entrypoint del worker de LiveKit.
+- **`src/agent.py`**: define `CobranzaAgent` y expone las tools al LLM.
+- **`src/prompt.py`**: construye el system prompt dinámico.
+- **`src/session.py`**: mantiene el estado de la llamada.
+- **`src/tools_logic.py`**: implementa reglas de negocio y persistencia.
+- **`src/providers/`**: crea STT, TTS y LLM con patrón Factory.
+- **`src/config.yaml`**: configuración del agente, modelos y negocio.
+
+```mermaid
+flowchart LR
+    A[LiveKit Worker<br/>main.py] --> B[AgentSession]
+    B --> C[CobranzaAgent]
+    C --> D[Prompt dinámico]
+    C --> E[Tools]
+    E --> F[Tools Logic]
+    F --> G[CallSession]
+    F --> H[(SQLite)]
+    A --> I[Providers Factory]
+    I --> J[STT]
+    I --> K[TTS]
+    I --> L[LLM]
+```
+
+---
+
+## Estructura del proyecto
+
+```bash
+.
+├── main.py
+├── src/
+│   ├── agent.py
+│   ├── prompt.py
+│   ├── session.py
+│   ├── tools_logic.py
+│   ├── config.yaml
+│   └── providers/
+│       ├── base.py
+│       ├── factory.py
+│       └── google.py
+└── data/
+    ├── deudores.db
+    └── seed.sql
+```
+
+---
+
+## Tools disponibles
+
+El agente expone estas herramientas al modelo:
+
+- `verify_identity`
+- `get_debt_info`
+- `calculate_discount`
+- `register_payment_plan`
+- `schedule_callback`
+- `escalate_to_human`
+
+---
+
+## Reglas clave de negocio
+
+- No se revela información financiera sin verificación previa.
+- El descuento máximo es **15%**.
+- Planes válidos:
+  - `pago_total`
+  - `3_cuotas`
+  - `6_cuotas`
+  - `promesa_pago`
+- La `promesa_pago` no puede superar **15 días**.
+- Si el deudor menciona temas legales, el caso se **escala inmediatamente**.
+
+---
+
+## Configuración
+
+La configuración principal vive en `src/config.yaml`.
+
+Ejemplo:
+
+```yaml
+agent:
+  name: "agente-cobranzas"
+  language: "es-419"
+  demo_debtor_id: "deudor-001"
+
+provider: "google"
+
+business:
+  max_discount_percent: 15.0
+  promise_max_days: 15
+
+database:
+  path: "data/deudores.db"
+```
+
+---
+
+## Cómo ejecutar
+
+### 1) Instalar dependencias
+
+```bash
+uv sync
+```
+
+### 2) Inicializar la base de datos
+
+**PowerShell**
 ```powershell
 Get-Content data\seed.sql | uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()"
 ```
 
-2. Authenticate with Google Cloud:
+**Linux / macOS / Git Bash**
+```bash
+uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()" < data/seed.sql
+```
+
+### 3) Autenticarse en Google Cloud
+
 ```powershell
 gcloud auth application-default login
 ```
 
-Then start the worker:
+### 4) Configurar variables de entorno
+
+Crear un archivo `.env` con:
+
+```env
+LIVEKIT_URL=
+LIVEKIT_API_KEY=
+LIVEKIT_API_SECRET=
+GOOGLE_CLOUD_PROJECT=
+```
+
+### 5) Descargar archivos requeridos
+
+```bash
+uv run python main.py download-files
+```
+
+> Este paso descarga el modelo de detección de turnos.
+
+### 6) Ejecutar el worker
+
 ```powershell
 uv run python .\main.py dev
 ```
- ejecutar:
- uv run python main.py download-files
 
-para obtener el modelo de deteccion de turnos
+---
 
-References:
-- STT: https://docs.livekit.io/agents/models/stt/google/
-- google speech to text: https://docs.cloud.google.com/speech-to-text/docs/speech-to-text-supported-languages
-- trasncription models: https://docs.cloud.google.com/speech-to-text/docs/transcription-model
-- livekit gemini LLM: https://docs.livekit.io/agents/models/llm/gemini/
-- gemini models: https://ai.google.dev/gemini-api/docs/models/gemini
-- TTS : https://docs.livekit.io/agents/models/tts/google/
-- TTS google supoorted voices: https://docs.cloud.google.com/text-to-speech/docs/list-voices-and-types
+## Notas técnicas
 
+- `main.py` valida variables de entorno antes de iniciar.
+- Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
+- La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
+- El saludo inicial usa streaming con `generate_reply()` para mejorar la experiencia de voz.
+- Se agregaron validaciones e idempotencia para evitar duplicados en acuerdos y callbacks.
+
+---
+
+## Referencias
+
+- LiveKit + Google STT: https://docs.livekit.io/agents/models/stt/google/
+- Google Speech-to-Text languages: https://docs.cloud.google.com/speech-to-text/docs/speech-to-text-supported-languages
+- Google transcription models: https://docs.cloud.google.com/speech-to-text/docs/transcription-model
+- LiveKit + Gemini LLM: https://docs.livekit.io/agents/models/llm/gemini/
+- Gemini models: https://ai.google.dev/gemini-api/docs/models/gemini
+- LiveKit + Google TTS: https://docs.livekit.io/agents/models/tts/google/
+- Google TTS voices: https://docs.cloud.google.com/text-to-speech/docs/list-voices-and-types
+
+---
