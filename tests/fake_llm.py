@@ -9,11 +9,12 @@ from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 
 @dataclass
 class Reply:
-    """Una respuesta del modelo: texto o llamada a una herramienta."""
+    """Una respuesta del modelo: texto, llamada a una herramienta o error."""
 
     text: str = ""
     tool: str = ""
     args: dict = field(default_factory=dict)
+    error: Exception | None = None
 
 
 class FakeLLM(llm.LLM):
@@ -53,6 +54,8 @@ class _FakeStream(llm.LLMStream):
         self._number = number
 
     async def _run(self) -> None:
+        if self._reply.error:
+            raise self._reply.error
         if self._reply.tool:
             delta = llm.ChoiceDelta(
                 role="assistant",
