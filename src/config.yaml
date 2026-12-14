@@ -2,6 +2,9 @@ agent:
   name: "agente-cobranzas"
   language: "es-419"
   demo_debtor_id: "deudor-001"   # cambiar para probar otro deudor: deudor-001 .. deudor-005
+  # Empieza a generar antes de que la persona termine de hablar: responde antes,
+  # pero gasta más peticiones. Conviene false con la capa gratuita y true en la demo.
+  preemptive_generation: false
 
 provider: "google"
 
@@ -16,11 +19,16 @@ google:
   tts_speaking_rate: 1.0             # range: 0.25 to 4.0
   tts_location: "us"                 #us, eu o global
   tts_prompt: ""                     # optional: style prompt for Gemini TTS (e.g. "Speak in a calm, professional tone")
-  llm_model: "gemini-3.8-flash"
-  llm_location: "global"
-  llm_project: ""          # leave empty to use GOOGLE_CLOUD_PROJECT env var
-  llm_temperature: 0.3     # low temp for deterministic collections responses
-  llm_max_output_tokens: 512   # Aumentado para evitar cortes abruptos, la brevedad se controla via Prompt
+  llm:
+    auth: "api_key"            # api_key (GOOGLE_API_KEY) | vertex (ADC y GOOGLE_CLOUD_PROJECT)
+    api_key:
+      model: "gemini-3.5-flash-lite"
+    vertex:
+      model: "gemini-3.8-flash"
+      location: "global"       # en us-central1, gemini-3.8-flash da 404
+    temperature: 0.3           # baja, para respuestas más predecibles
+    thinking_level: "low"      # razonar retrasa la respuesta y consume max_output_tokens
+    max_output_tokens: 2048    # incluye el razonamiento: con 512 se cortaban las frases
 
 business:
   max_discount_percent: 15.0
