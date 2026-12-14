@@ -24,8 +24,8 @@ google:
     api_key:
       model: "gemini-3.5-flash-lite"
     vertex:
-      model: "gemini-3.8-flash"
-      location: "global"       # en us-central1, gemini-3.8-flash da 404
+      model: "gemini-3.5-flash-lite"   # gemini-3.8-flash tarda demasiado para voz
+      location: "global"
     temperature: 0.3           # baja, para respuestas más predecibles
     thinking_level: "low"      # razonar retrasa la respuesta y consume max_output_tokens
     max_output_tokens: 2048    # incluye el razonamiento: con 512 se cortaban las frases
