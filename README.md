@@ -81,6 +81,7 @@ flowchart LR
 │       ├── base.py
 │       ├── factory.py
 │       └── google.py
+├── tests/
 └── data/
     ├── deudores.db
     └── seed.sql
@@ -176,18 +177,26 @@ LIVEKIT_API_SECRET=
 GOOGLE_CLOUD_PROJECT=
 ```
 
-### 5) Descargar archivos requeridos
-
-```bash
-uv run python main.py download-files
-```
-
-> Este paso descarga el modelo de detección de turnos.
-
-### 6) Ejecutar el worker
+### 5) Ejecutar el worker
 
 ```powershell
 uv run python .\main.py dev
+```
+
+---
+
+## Pruebas
+
+```bash
+uv run pytest
+```
+
+Usan un LLM simulado y una base de datos temporal: no necesitan credenciales, red ni `data/deudores.db`.
+
+Las pruebas marcadas como `xfail` describen fallos conocidos que aún no se han corregido. Para ver la lista:
+
+```bash
+uv run pytest -rx
 ```
 
 ---

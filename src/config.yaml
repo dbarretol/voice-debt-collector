@@ -16,8 +16,8 @@ google:
   tts_speaking_rate: 1.0             # range: 0.25 to 4.0
   tts_location: "us"                 #us, eu o global
   tts_prompt: ""                     # optional: style prompt for Gemini TTS (e.g. "Speak in a calm, professional tone")
-  llm_model: "gemini-2.5-flash"
-  llm_location: "us-central1"
+  llm_model: "gemini-3.8-flash"
+  llm_location: "global"
   llm_project: ""          # leave empty to use GOOGLE_CLOUD_PROJECT env var
   llm_temperature: 0.3     # low temp for deterministic collections responses
   llm_max_output_tokens: 512   # Aumentado para evitar cortes abruptos, la brevedad se controla via Prompt

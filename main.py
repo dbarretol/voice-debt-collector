@@ -1,9 +1,6 @@
 """
 main.py — Worker entrypoint del agente de voz de cobranzas.
 
-Asegurarse de ejecutar:
-    uv run python main.py download-files
-    
 Lanza el worker de LiveKit Agents con:
     uv run python main.py dev
 """
@@ -22,10 +19,10 @@ from livekit.agents import (
     JobContext,
     TurnHandlingOptions,
     WorkerOptions,
+    inference,
     room_io,
 )
 from livekit.plugins import noise_cancellation, silero
-from livekit.plugins.turn_detector import multilingual
 
 from src.agent import CobranzaAgent
 from src.providers.factory import get_providers
@@ -139,16 +136,18 @@ async def entrypoint(ctx: JobContext) -> None:
         llm=llm,
         vad=ctx.proc.userdata["vad"],
         turn_handling=TurnHandlingOptions(
-            turn_detection=multilingual.MultilingualModel(),
+            # v1-mini corre en local y sin costo. Sin fijar la versión, en modo dev
+            # se usaría el modelo de LiveKit Cloud, que tiene un límite mensual.
+            turn_detection=inference.TurnDetector(version="v1-mini"),
             interruption=dict(
                 enabled=True,
                 mode="adaptive",
                 false_interruption_timeout=10.0,
             ),
+            # Optimizamos la latencia activando generación proactiva.
+            # Es seguro re-activarlo ahora que las herramientas tienen guardas de idempotencia (Bug 2, 3 corregidos).
+            preemptive_generation=dict(enabled=True),
         ),
-        # Optimizamos la latencia activando generación proactiva.
-        # Es seguro re-activarlo ahora que las herramientas tienen guardas de idempotencia (Bug 2, 3 corregidos).
-        preemptive_generation=True,
         aec_warmup_duration=None,
         userdata=session,
     )
