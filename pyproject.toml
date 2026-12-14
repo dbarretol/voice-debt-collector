@@ -1,5 +1,5 @@
 [project]
-name = "debt-mgmt-collection-agent"
+name = "voice-debt-collector"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [

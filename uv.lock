@@ -401,7 +401,7 @@ wheels = [
 ]
 
 [[package]]
-name = "debt-mgmt-collection-agent"
+name = "voice-debt-collector"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
