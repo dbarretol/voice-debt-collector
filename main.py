@@ -16,7 +16,9 @@ from livekit import agents
 from livekit.agents import (
     Agent,
     AgentSession,
+    APIConnectOptions,
     JobContext,
+    SessionConnectOptions,
     TurnHandlingOptions,
     WorkerOptions,
     inference,
@@ -159,6 +161,9 @@ async def entrypoint(ctx: JobContext) -> None:
             ),
         ),
         aec_warmup_duration=None,
+        # Un solo reintento: con los 3 por defecto, si Gemini no responde hay más de
+        # 40 segundos de silencio antes de que el agente diga algo.
+        conn_options=SessionConnectOptions(llm_conn_options=APIConnectOptions(max_retry=1)),
         userdata=session,
     )
 

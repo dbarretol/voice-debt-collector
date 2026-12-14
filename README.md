@@ -138,7 +138,7 @@ google:
     api_key:
       model: "gemini-3.5-flash-lite"
     vertex:
-      model: "gemini-3.8-flash"
+      model: "gemini-3.5-flash-lite"
       location: "global"
 
 business:
@@ -232,6 +232,7 @@ uv run pytest -rx
 ## Notas técnicas
 
 - `main.py` valida antes de iniciar las variables de LiveKit y las del modo de Gemini elegido.
+- Si Gemini corta una respuesta, el agente se disculpa y repite la frase interrumpida. Si no responde, usa una frase fija.
 - Al terminar cada llamada, el log indica cuántas peticiones se hicieron al LLM.
 - Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
 - La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
