@@ -16,7 +16,9 @@ from livekit import agents
 from livekit.agents import (
     Agent,
     AgentSession,
+    APIConnectOptions,
     JobContext,
+    SessionConnectOptions,
     TurnHandlingOptions,
     WorkerOptions,
     inference,
@@ -25,6 +27,7 @@ from livekit.agents import (
 from livekit.plugins import noise_cancellation, silero
 
 from src.agent import CobranzaAgent
+from src.diagnostics import LLMMonitor, missing_env, missing_env_problem
 from src.providers.factory import get_providers
 from src.session import CallSession
 
@@ -37,7 +40,6 @@ REQUIRED_ENV_VARS = [
     "LIVEKIT_URL",
     "LIVEKIT_API_KEY",
     "LIVEKIT_API_SECRET",
-    "GOOGLE_CLOUD_PROJECT",
 ]
 
 
@@ -47,8 +49,8 @@ def load_config(path: str = "src/config.yaml") -> dict:
         return yaml.safe_load(f)
 
 
-def validate_env_vars() -> bool:
-    """Valida que todas las variables de entorno requeridas estén definidas.
+def validate_env_vars(llm_provider) -> bool:
+    """Valida las variables de LiveKit y las que necesita el LLM elegido.
 
     Req 1.4: Si falta una variable requerida, registra error descriptivo
     y retorna False para detener la inicialización.
@@ -57,8 +59,10 @@ def validate_env_vars() -> bool:
     if missing:
         for var in missing:
             logger.error("Variable de entorno requerida no definida: %s", var)
-        return False
-    return True
+    missing_llm = missing_env(llm_provider)
+    for var in missing_llm:
+        logger.error("%s", missing_env_problem(var))
+    return not missing and not missing_llm
 
 
 def initialize() -> dict | None:
@@ -71,16 +75,22 @@ def initialize() -> dict | None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
 
-    if not validate_env_vars():
+    config = load_config()
+    try:
+        _, _, llm_provider = get_providers(config)
+    except ValueError as e:
+        logger.error("Configuración no válida: %s", e)
         return None
 
-    config = load_config()
+    if not validate_env_vars(llm_provider):
+        return None
 
     # Req 1.3: registrar URL de LiveKit y nombre del agente al iniciar
     livekit_url = os.getenv("LIVEKIT_URL")
     agent_name = config.get("agent", {}).get("name", "agente-cobranzas")
     logger.info("LiveKit URL: %s", livekit_url)
     logger.info("Nombre del agente: %s", agent_name)
+    logger.info("LLM: %s", llm_provider.describe())
 
     return config
 
@@ -113,6 +123,8 @@ async def entrypoint(ctx: JobContext) -> None:
         session.load_debtor(deudor_id, config),
     )
 
+    llm_monitor = LLMMonitor(llm, llm_provider)
+
     if session.deudor_data:
         logger.info(
             "Deudor cargado: id=%s nombre=%s",
@@ -144,11 +156,14 @@ async def entrypoint(ctx: JobContext) -> None:
                 mode="adaptive",
                 false_interruption_timeout=10.0,
             ),
-            # Optimizamos la latencia activando generación proactiva.
-            # Es seguro re-activarlo ahora que las herramientas tienen guardas de idempotencia (Bug 2, 3 corregidos).
-            preemptive_generation=dict(enabled=True),
+            preemptive_generation=dict(
+                enabled=config["agent"].get("preemptive_generation", False)
+            ),
         ),
         aec_warmup_duration=None,
+        # Un solo reintento: con los 3 por defecto, si Gemini no responde hay más de
+        # 40 segundos de silencio antes de que el agente diga algo.
+        conn_options=SessionConnectOptions(llm_conn_options=APIConnectOptions(max_retry=1)),
         userdata=session,
     )
 
@@ -182,6 +197,10 @@ async def entrypoint(ctx: JobContext) -> None:
 
     @agent_session.on("close")
     def _session_closed(ev):
+        logger.info(
+            "Peticiones al LLM: %d con respuesta, %d con error",
+            llm_monitor.answered, llm_monitor.failed,
+        )
         # Bug 8: Diferenciar severidad del error en el cierre de sesión
         if ev.error:
             recoverable = getattr(ev.error, "recoverable", None)

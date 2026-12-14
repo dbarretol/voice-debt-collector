@@ -8,6 +8,7 @@ from livekit.agents import AgentSession
 import main
 from src.agent import CobranzaAgent
 from src.prompt import build_system_prompt
+from src.providers.factory import get_providers
 from tests.fake_llm import FakeLLM, Reply
 
 GREETING = Reply(text="Hola, ¿me indica los últimos 4 dígitos de su DNI?")
@@ -96,10 +97,26 @@ def test_prompt_includes_current_date_in_iso(session):
     assert date.today().isoformat() in build_system_prompt(session)
 
 
-def test_missing_environment_variable_stops_startup(monkeypatch):
-    for name in main.REQUIRED_ENV_VARS:
+@pytest.mark.parametrize(
+    ("auth", "needed", "other"),
+    [
+        ("api_key", "GOOGLE_API_KEY", "GOOGLE_CLOUD_PROJECT"),
+        ("vertex", "GOOGLE_CLOUD_PROJECT", "GOOGLE_API_KEY"),
+    ],
+)
+def test_startup_only_requires_variables_of_the_chosen_mode(
+    config, monkeypatch, auth, needed, other
+):
+    config["google"]["llm"]["auth"] = auth
+    provider = get_providers(config)[2]
+    for name in [*main.REQUIRED_ENV_VARS, needed]:
         monkeypatch.setenv(name, "valor")
-    assert main.validate_env_vars() is True
+    monkeypatch.delenv(other, raising=False)
+    assert main.validate_env_vars(provider) is True
 
+    monkeypatch.delenv(needed)
+    assert main.validate_env_vars(provider) is False
+
+    monkeypatch.setenv(needed, "valor")
     monkeypatch.delenv("LIVEKIT_URL")
-    assert main.validate_env_vars() is False
+    assert main.validate_env_vars(provider) is False

@@ -9,11 +9,15 @@ from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 
 @dataclass
 class Reply:
-    """Una respuesta del modelo: texto o llamada a una herramienta."""
+    """Una respuesta del modelo: texto o llamada a una herramienta.
+
+    Con `error`, falla después de enviar lo anterior, o de entrada si no hay nada.
+    """
 
     text: str = ""
     tool: str = ""
     args: dict = field(default_factory=dict)
+    error: Exception | None = None
 
 
 class FakeLLM(llm.LLM):
@@ -66,4 +70,7 @@ class _FakeStream(llm.LLMStream):
             )
         else:
             delta = llm.ChoiceDelta(role="assistant", content=self._reply.text)
-        self._event_ch.send_nowait(llm.ChatChunk(id=f"fake-{self._number}", delta=delta))
+        if self._reply.text or self._reply.tool:
+            self._event_ch.send_nowait(llm.ChatChunk(id=f"fake-{self._number}", delta=delta))
+        if self._reply.error:
+            raise self._reply.error

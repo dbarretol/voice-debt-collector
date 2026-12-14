@@ -2,9 +2,12 @@
 providers/google.py — Implementación Google Cloud
 
 Implementa BaseSTT, BaseTTS, BaseLLM usando los plugins oficiales de LiveKit.
-La autenticación se realiza via ADC (Application Default Credentials).
-No se pasan credentials_info ni credentials_file — el plugin llama gauth_default() internamente.
+STT y TTS se autentican siempre via ADC (Application Default Credentials): no se pasan
+credentials_info ni credentials_file, el plugin llama gauth_default() internamente.
+El LLM usa API key o Vertex AI, según la configuración.
 """
+
+import os
 
 from livekit.plugins import google
 
@@ -68,24 +71,64 @@ class GoogleTTS(BaseTTS):
 
 
 class GoogleLLM(BaseLLM):
+    """Gemini por API key o por Vertex AI, según `google.llm.auth`.
+
+    El modo no se deduce de las variables de entorno y no hay cambio automático
+    al otro modo si el elegido falla.
+    """
+
+    REQUIRED_ENV = {
+        "api_key": "GOOGLE_API_KEY",
+        "vertex": "GOOGLE_CLOUD_PROJECT",
+    }
+
     def __init__(self, config: dict) -> None:
-        google_cfg = config.get("google", {})
-        self._model = google_cfg.get("llm_model", "gemini-2.0-flash-001")
-        self._location = google_cfg.get("llm_location", "us-central1")
-        self._project = google_cfg.get("llm_project") or None
-        self._temperature = google_cfg.get("llm_temperature")
-        self._max_output_tokens = google_cfg.get("llm_max_output_tokens")
+        cfg = config.get("google", {}).get("llm", {})
+        self.auth = cfg.get("auth")
+        if self.auth not in self.REQUIRED_ENV:
+            raise ValueError(
+                f"google.llm.auth no válido: {self.auth!r}. "
+                f"Valores válidos: {list(self.REQUIRED_ENV)}"
+            )
+        mode_cfg = cfg.get(self.auth) or {}
+        self.model = mode_cfg.get("model")
+        if not self.model:
+            raise ValueError(f"Falta google.llm.{self.auth}.model en config.yaml")
+        self.location = mode_cfg.get("location")
+        if self.auth == "vertex" and not self.location:
+            raise ValueError("Falta google.llm.vertex.location en config.yaml")
+        self._temperature = cfg.get("temperature")
+        self._thinking_level = cfg.get("thinking_level")
+        self._max_output_tokens = cfg.get("max_output_tokens")
+
+    @property
+    def required_env(self) -> list[str]:
+        return [self.REQUIRED_ENV[self.auth]]
+
+    def describe(self) -> str:
+        """Conexión elegida, para el log. Nunca incluye la clave."""
+        if self.auth == "api_key":
+            return f"Gemini por API key, modelo {self.model}"
+        return (
+            f"Gemini por Vertex AI, modelo {self.model}, "
+            f"proyecto {os.getenv('GOOGLE_CLOUD_PROJECT')}, ubicación {self.location}"
+        )
 
     def create(self) -> google.LLM:
-        kwargs: dict = dict(
-            model=self._model,
-            vertexai=True,
-            location=self._location,
-        )
-        if self._project:
-            kwargs["project"] = self._project
+        # vertexai se pasa siempre: si no, el plugin lo lee de GOOGLE_GENAI_USE_VERTEXAI.
+        kwargs: dict = dict(model=self.model)
+        if self.auth == "api_key":
+            kwargs |= dict(vertexai=False, api_key=os.environ["GOOGLE_API_KEY"])
+        else:
+            kwargs |= dict(
+                vertexai=True,
+                project=os.environ["GOOGLE_CLOUD_PROJECT"],
+                location=self.location,
+            )
         if self._temperature is not None:
             kwargs["temperature"] = self._temperature
+        if self._thinking_level:
+            kwargs["thinking_config"] = {"thinking_level": self._thinking_level}
         if self._max_output_tokens is not None:
             kwargs["max_output_tokens"] = self._max_output_tokens
         return google.LLM(**kwargs)

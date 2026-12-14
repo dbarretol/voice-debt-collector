@@ -47,6 +47,7 @@ El sistema está dividido en módulos simples:
 - **`src/session.py`**: mantiene el estado de la llamada.
 - **`src/tools_logic.py`**: implementa reglas de negocio y persistencia.
 - **`src/providers/`**: crea STT, TTS y LLM con patrón Factory.
+- **`src/diagnostics.py`**: comprueba la conexión al LLM y explica sus errores.
 - **`src/config.yaml`**: configuración del agente, modelos y negocio.
 
 ```mermaid
@@ -76,6 +77,7 @@ flowchart LR
 │   ├── prompt.py
 │   ├── session.py
 │   ├── tools_logic.py
+│   ├── diagnostics.py
 │   ├── config.yaml
 │   └── providers/
 │       ├── base.py
@@ -130,6 +132,15 @@ agent:
 
 provider: "google"
 
+google:
+  llm:
+    auth: "api_key"   # api_key | vertex
+    api_key:
+      model: "gemini-3.5-flash-lite"
+    vertex:
+      model: "gemini-3.5-flash-lite"
+      location: "global"
+
 business:
   max_discount_percent: 15.0
   promise_max_days: 15
@@ -160,24 +171,41 @@ Get-Content data\seed.sql | uv run python -c "import sqlite3,sys; conn=sqlite3.c
 uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()" < data/seed.sql
 ```
 
-### 3) Autenticarse en Google Cloud
+### 3) Configurar variables de entorno
+
+Copiar `.env.example` como `.env` y completar las tres variables de LiveKit. Las de Google dependen del modo elegido en el paso 5.
+
+### 4) Preparar Google Cloud para la voz
+
+El STT y el TTS usan Google Cloud **aunque Gemini use API key**. Hace falta un proyecto con facturación:
 
 ```powershell
+gcloud services enable speech.googleapis.com texttospeech.googleapis.com --project TU_PROYECTO
 gcloud auth application-default login
+gcloud auth application-default set-quota-project TU_PROYECTO
 ```
 
-### 4) Configurar variables de entorno
+### 5) Elegir la conexión a Gemini
 
-Crear un archivo `.env` con:
+Se elige con `google.llm.auth` en `src/config.yaml`. Si el modo elegido falla, el agente no cambia al otro por su cuenta.
 
-```env
-LIVEKIT_URL=
-LIVEKIT_API_KEY=
-LIVEKIT_API_SECRET=
-GOOGLE_CLOUD_PROJECT=
+| | `api_key` | `vertex` |
+|---|---|---|
+| En `.env` | `GOOGLE_API_KEY`, creada en [AI Studio](https://aistudio.google.com/apikey) | `GOOGLE_CLOUD_PROJECT` |
+| Además | Nada | La sesión del paso 4 y `gcloud services enable aiplatform.googleapis.com --project TU_PROYECTO` |
+| Recomendado para | Desarrollo | Demo |
+
+La capa gratuita de la API key tiene límites por minuto y por día. Con `agent.preemptive_generation: false` se gastan menos peticiones.
+
+### 6) Comprobar la conexión a Gemini
+
+```bash
+uv run python -m src.diagnostics
 ```
 
-### 5) Ejecutar el worker
+Hace una petición mínima, sin iniciar LiveKit. Si algo falla, indica la causa y cómo corregirla.
+
+### 7) Ejecutar el worker
 
 ```powershell
 uv run python .\main.py dev
@@ -203,7 +231,9 @@ uv run pytest -rx
 
 ## Notas técnicas
 
-- `main.py` valida variables de entorno antes de iniciar.
+- `main.py` valida antes de iniciar las variables de LiveKit y las del modo de Gemini elegido.
+- Si Gemini corta una respuesta, el agente se disculpa y repite la frase interrumpida. Si no responde, usa una frase fija.
+- Al terminar cada llamada, el log indica cuántas peticiones se hicieron al LLM.
 - Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
 - La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
 - El saludo inicial usa streaming con `generate_reply()` para mejorar la experiencia de voz.
