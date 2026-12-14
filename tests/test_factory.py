@@ -1,12 +1,32 @@
 """Selección y construcción de proveedores, sin credenciales ni red."""
 
 import inspect
+import subprocess
+import sys
 
 import pytest
 from livekit.plugins import google
 
-from src.providers.factory import get_providers
+from src.diagnostics import explain_error
+from src.providers.base import BaseTTS
+from src.providers.factory import REGISTRY, get_providers
 from src.providers.google import GoogleLLM, GoogleSTT, GoogleTTS
+from src.providers.livekit import LiveKitSTT, LiveKitTTS
+from tests.conftest import ROOT
+
+
+class SimulatedTTS(BaseTTS):
+    def __init__(self, config: dict) -> None:
+        pass
+
+    def describe(self) -> str:
+        return "simulado"
+
+    def explain(self, failure):
+        return None
+
+    def create(self) -> str:
+        return "voz simulada"
 
 
 @pytest.fixture(autouse=True)
@@ -39,21 +59,77 @@ def created(monkeypatch) -> dict[str, dict]:
     return calls
 
 
-def test_google_provider_returns_stt_tts_llm(config):
-    stt, tts, llm = get_providers(config)
-    assert isinstance(stt, GoogleSTT)
-    assert isinstance(tts, GoogleTTS)
-    assert isinstance(llm, GoogleLLM)
+@pytest.mark.parametrize(
+    ("stt", "tts", "expected"),
+    [
+        ("livekit", "livekit", (LiveKitSTT, LiveKitTTS, GoogleLLM)),
+        ("google", "google", (GoogleSTT, GoogleTTS, GoogleLLM)),
+        ("livekit", "google", (LiveKitSTT, GoogleTTS, GoogleLLM)),
+        ("google", "livekit", (GoogleSTT, LiveKitTTS, GoogleLLM)),
+    ],
+)
+def test_each_component_is_chosen_separately(config, stt, tts, expected):
+    config["providers"] = {"stt": stt, "tts": tts, "llm": "google"}
+    assert tuple(type(provider) for provider in get_providers(config)) == expected
 
 
-def test_unknown_provider_error_lists_valid_ones(config):
-    config["provider"] = "desconocido"
-    with pytest.raises(ValueError, match="'desconocido'.*google"):
+@pytest.mark.parametrize("component", ["stt", "tts", "llm"])
+@pytest.mark.parametrize("value", ["desconocido", None])
+def test_unknown_provider_error_lists_valid_ones(config, component, value):
+    config["providers"][component] = value
+    with pytest.raises(ValueError, match=f"providers.{component}.*{value}.*google"):
         get_providers(config)
 
 
+def test_aws_says_it_is_not_available_yet(config):
+    config["providers"]["tts"] = "aws"
+    with pytest.raises(ValueError, match="AWS todavía no está disponible"):
+        get_providers(config)
+
+
+def test_a_new_provider_only_needs_the_registry(config, monkeypatch):
+    """Un proveedor que no es de Google entra sin tocar la factory ni el agente."""
+    monkeypatch.setitem(REGISTRY["tts"], "simulado", f"{__name__}:SimulatedTTS")
+    config["providers"]["tts"] = "simulado"
+    _, tts, _ = get_providers(config)
+    assert tts.create() == "voz simulada"
+    assert tts.required_env == []
+    assert "Error no reconocido" in explain_error(RuntimeError("x"), tts).cause
+
+
+def test_livekit_voice_does_not_load_google_modules():
+    """Con voz de LiveKit no se importan el plugin ni las credenciales de Google."""
+    code = (
+        "import sys, yaml\n"
+        "from src.providers.factory import get_provider\n"
+        "config = yaml.safe_load(open('src/config.yaml', encoding='utf-8'))\n"
+        "config['providers'] = {'stt': 'livekit', 'tts': 'livekit'}\n"
+        "get_provider('stt', config), get_provider('tts', config)\n"
+        "assert 'livekit.plugins.google' not in sys.modules\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)
+
+
+def test_livekit_providers_use_values_from_config(config, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_API_KEY", "clave")
+    monkeypatch.setenv("LIVEKIT_API_SECRET", "secreto")
+    stt, tts = LiveKitSTT(config).create(), LiveKitTTS(config).create()
+    cfg = config["livekit"]
+    assert (stt._opts.model, stt._opts.language) == (cfg["stt"]["model"], cfg["stt"]["language"])
+    assert (tts._opts.model, tts._opts.voice) == (cfg["tts"]["model"], cfg["tts"]["voice"])
+    # La voz no puede cambiar sola a mitad de una llamada.
+    assert tts._opts.disable_system_default_fallback is True
+
+
+@pytest.mark.parametrize("key", ["model", "voice", "language"])
+def test_incomplete_livekit_config_says_what_is_missing(config, key):
+    del config["livekit"]["tts"][key]
+    with pytest.raises(ValueError, match=f"livekit.tts.{key}"):
+        LiveKitTTS(config)
+
+
 def test_providers_use_values_from_config(config, created):
-    for provider in get_providers(config):
+    for provider in (GoogleSTT(config), GoogleTTS(config), GoogleLLM(config)):
         provider.create()
 
     cfg = config["google"]
@@ -113,12 +189,11 @@ def test_optional_values_are_only_sent_when_set(config, created):
     config["google"]["llm"] = {
         key: value for key, value in config["google"]["llm"].items() if key not in optional
     }
-    _, tts, llm = get_providers(config)
-    tts.create()
-    llm.create()
+    GoogleTTS(config).create()
+    GoogleLLM(config).create()
     assert "prompt" not in created["TTS"]
     assert not {"temperature", "thinking_config", "max_output_tokens"} & created["LLM"].keys()
 
     config["google"]["tts_prompt"] = "Habla con calma"
-    get_providers(config)[1].create()
+    GoogleTTS(config).create()
     assert created["TTS"]["prompt"] == "Habla con calma"
