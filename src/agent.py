@@ -27,18 +27,20 @@ class CobranzaAgent(Agent):
         self.logic = CobranzaToolsLogic(session, config)
 
     async def on_enter(self) -> None:
-        """Saludo inicial generado por el LLM (patrón oficial LiveKit).
-        
-        Usar generate_reply() en vez de session.say() permite que el LLM
-        haga streaming token-a-token al TTS, eliminando buffer underruns
-        que causaban silencios a mitad de frase con textos largos.
+        """Saludo inicial generado por el LLM.
+
+        Con generate_reply() el texto llega al TTS a medida que se genera; con
+        session.say() y textos largos había silencios a mitad de frase.
+        El saludo no dice el motivo de la llamada: la deuda solo se menciona
+        después de verificar la identidad.
         """
         nombre = self.call_session.deudor_data.get("nombre", "") if self.call_session.deudor_data else "el cliente"
         self.session.generate_reply(
-            instructions=f"Saluda al deudor {nombre} de parte del banco AnonyBank, "
-            "menciónale brevemente que le llamas con respecto a la gestión de una deuda "
-            "que mantiene con la entidad, y solicítale los últimos 4 dígitos de su DNI "
-            "para verificar su identidad. Sé profesional y conciso."
+            instructions=f"Saluda a {nombre} y preséntate como el asistente virtual de AnonyBank. "
+            "Pídele los últimos 4 dígitos de su DNI para verificar su identidad. "
+            "Todavía no digas por qué llamas: el motivo se explica solo después de "
+            "verificar su identidad. "
+            "Sé profesional y breve: dos oraciones como máximo."
         )
 
     async def llm_node(self, chat_ctx, tools, model_settings) -> AsyncIterable:

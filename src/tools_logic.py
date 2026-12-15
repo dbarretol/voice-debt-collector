@@ -1,9 +1,18 @@
 import asyncio
 import logging
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 logger = logging.getLogger("agente-cobranzas")
+
+MAX_IDENTITY_ATTEMPTS = 3
+# Margen por el redondeo a céntimos: 850 / 3 = 283.33, y 3 x 283.33 = 849.99.
+AMOUNT_TOLERANCE = 0.01
+
+
+def _now_iso() -> str:
+    """Fecha y hora UTC sin zona, en el formato que ya tiene la base."""
+    return datetime.now(UTC).replace(tzinfo=None).isoformat()
 
 
 class CobranzaToolsLogic:
@@ -21,7 +30,22 @@ class CobranzaToolsLogic:
             logger.info("verify_identity called but identity already verified — skipping")
             return {"status": "ok", "verified": True}
 
-        logger.info("verify_identity_logic called with dni_digits=%s", dni_digits)
+        # Tras 3 fallos ya no se acepta ningún DNI, ni siquiera el correcto.
+        if self.session.identity_attempts >= MAX_IDENTITY_ATTEMPTS:
+            logger.warning("verify_identity: verificación bloqueada tras %d intentos", MAX_IDENTITY_ATTEMPTS)
+            return {
+                "status": "error",
+                "verified": False,
+                "blocked": True,
+                "attempts": self.session.identity_attempts,
+                "attempts_remaining": 0,
+                "must_escalate": True,
+                "error": "Verificación bloqueada por demasiados intentos fallidos. "
+                "No des ningún dato de la deuda y deriva la llamada con escalate_to_human.",
+            }
+
+        # Los dígitos del DNI no se escriben en el log.
+        logger.info("verify_identity_logic called")
         expected = self.session.deudor_data.get("dni") if self.session.deudor_data else None
         provided = "".join(filter(str.isdigit, dni_digits))[-4:]
 
@@ -38,7 +62,7 @@ class CobranzaToolsLogic:
             }
 
         attempts = self.session.record_failed_attempt()
-        must_escalate = attempts >= 3
+        must_escalate = attempts >= MAX_IDENTITY_ATTEMPTS
 
         logger.info(
             "identity_verified=%s attempts=%s",
@@ -49,7 +73,7 @@ class CobranzaToolsLogic:
             "status": "error",
             "verified": False,
             "attempts": attempts,
-            "attempts_remaining": max(0, 3 - attempts),
+            "attempts_remaining": max(0, MAX_IDENTITY_ATTEMPTS - attempts),
             "must_escalate": must_escalate,
         }
 
@@ -79,8 +103,11 @@ class CobranzaToolsLogic:
         if not self.session.deudor_data:
             return {"status": "error", "error": "No hay datos del deudor disponibles."}
 
-        if porcentaje_descuento > self.max_discount:
-            return {"status": "error", "error": f"El descuento máximo permitido es {self.max_discount}%"}
+        if porcentaje_descuento < 0 or porcentaje_descuento > self.max_discount:
+            return {
+                "status": "error",
+                "error": f"El descuento debe estar entre 0% y {self.max_discount}%",
+            }
 
         monto_total = float(self.session.deudor_data["monto_total"])
         descuento_aplicado = monto_total * (porcentaje_descuento / 100.0)
@@ -112,10 +139,20 @@ class CobranzaToolsLogic:
         if tipo_plan == "promesa_pago" and num_cuotas != 1:
             return {"status": "error", "error": "promesa_pago debe registrarse con 1 cuota."}
 
+        amount_error = self._check_amount(tipo_plan, monto_cuota, num_cuotas)
+        if amount_error:
+            return {"status": "error", "error": amount_error}
+
         try:
             fecha_dt = date.fromisoformat(fecha_primer_pago)
         except ValueError:
             return {"status": "error", "error": "fecha_primer_pago debe tener formato YYYY-MM-DD"}
+
+        if fecha_dt < date.today():
+            return {
+                "status": "error",
+                "error": f"La fecha del primer pago no puede ser anterior a hoy ({date.today().isoformat()}).",
+            }
 
         if tipo_plan == "promesa_pago":
             max_fecha = date.today() + timedelta(days=self.promise_max_days)
@@ -129,11 +166,12 @@ class CobranzaToolsLogic:
             conn = sqlite3.connect(self.db_path)
             try:
                 cursor = conn.cursor()
-                # Buscar acuerdos idénticos en los últimos 10 segundos
-                ten_seconds_ago = (datetime.utcnow() - timedelta(seconds=10)).isoformat()
+                # Un acuerdo idéntico ya guardado, sin importar cuándo: el LLM puede
+                # repetir la llamada a la herramienta varios turnos después.
                 cursor.execute(
-                    "SELECT id FROM acuerdos WHERE deudor_id = ? AND tipo_plan = ? AND created_at > ?",
-                    (self.session.deudor_id, tipo_plan, ten_seconds_ago),
+                    "SELECT id FROM acuerdos WHERE deudor_id = ? AND tipo_plan = ? "
+                    "AND num_cuotas = ? AND fecha_primer_pago = ? AND ABS(monto_cuota - ?) < 0.005",
+                    (self.session.deudor_id, tipo_plan, num_cuotas, fecha_primer_pago, monto_cuota),
                 )
                 return cursor.fetchone()
             finally:
@@ -148,7 +186,7 @@ class CobranzaToolsLogic:
             conn = sqlite3.connect(self.db_path)
             try:
                 cursor = conn.cursor()
-                created_at = datetime.utcnow().isoformat()
+                created_at = _now_iso()
                 cursor.execute(
                     "INSERT INTO acuerdos (deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                     (self.session.deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago, created_at),
@@ -161,26 +199,59 @@ class CobranzaToolsLogic:
         acuerdo_id = await asyncio.to_thread(_insert)
         return {"status": "ok", "acuerdo_id": acuerdo_id}
 
+    def _check_amount(self, tipo_plan: str, monto_cuota: float, num_cuotas: int) -> str | None:
+        """Comprueba que el monto cuadre con la deuda. Devuelve el error o None.
+
+        Las cuotas y la promesa de pago van sin descuento. El pago total admite
+        cualquier descuento entre 0 y el máximo configurado.
+        """
+        if not self.session.deudor_data:
+            return "No hay datos del deudor en sesión."
+        total = float(self.session.deudor_data["monto_total"])
+
+        if tipo_plan == "pago_total":
+            minimum = round(total * (1 - self.max_discount / 100.0), 2)
+            if minimum - AMOUNT_TOLERANCE <= monto_cuota <= total + AMOUNT_TOLERANCE:
+                return None
+            return (
+                f"El pago total debe estar entre {minimum:.2f} (con el descuento máximo "
+                f"del {self.max_discount:g}%) y {total:.2f}. Usa calculate_discount."
+            )
+
+        expected = round(total / num_cuotas, 2)
+        if abs(monto_cuota - expected) <= AMOUNT_TOLERANCE:
+            return None
+        if num_cuotas == 1:
+            return f"El monto debe ser la deuda completa: {expected:.2f}."
+        return (
+            f"Cada cuota debe ser de {expected:.2f}: la deuda de {total:.2f} "
+            f"entre {num_cuotas} cuotas, sin descuento."
+        )
+
     async def schedule_callback_logic(self, fecha: str, motivo: str) -> dict:
         # El LLM a veces envía fechas en lenguaje natural ("el lunes"): exigir ISO 8601.
         try:
-            datetime.fromisoformat(fecha)
+            fecha_dt = datetime.fromisoformat(fecha)
         except ValueError:
             return {
                 "status": "error",
                 "error": "La fecha debe estar en formato ISO 8601 (YYYY-MM-DD o YYYY-MM-DDTHH:MM:SS). Ejemplo: 2026-04-05"
             }
 
+        if fecha_dt.date() < date.today():
+            return {
+                "status": "error",
+                "error": f"La fecha no puede ser anterior a hoy ({date.today().isoformat()}).",
+            }
 
         def _check_duplicate():
             conn = sqlite3.connect(self.db_path)
             try:
                 cursor = conn.cursor()
-                # Buscar callbacks idénticos en los últimos 10 segundos
-                ten_seconds_ago = (datetime.utcnow() - timedelta(seconds=10)).isoformat()
+                # Una llamada ya programada para la misma fecha, sin importar cuándo.
                 cursor.execute(
-                    "SELECT id FROM callbacks WHERE deudor_id = ? AND fecha = ? AND created_at > ?",
-                    (self.session.deudor_id, fecha, ten_seconds_ago),
+                    "SELECT id FROM callbacks WHERE deudor_id = ? AND fecha = ?",
+                    (self.session.deudor_id, fecha),
                 )
                 return cursor.fetchone()
             finally:
@@ -195,7 +266,7 @@ class CobranzaToolsLogic:
             conn = sqlite3.connect(self.db_path)
             try:
                 cursor = conn.cursor()
-                created_at = datetime.utcnow().isoformat()
+                created_at = _now_iso()
                 cursor.execute(
                     "INSERT INTO callbacks (deudor_id, fecha, motivo, created_at) VALUES (?, ?, ?, ?)",
                     (self.session.deudor_id, fecha, motivo, created_at),

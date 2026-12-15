@@ -8,6 +8,21 @@ inyectando el estado de la sesión, políticas de negocio y reglas de comportami
 from datetime import datetime
 from src.session import CallSession
 
+# En español sin depender del idioma del sistema: strftime daba «Tuesday, 07 de April».
+DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+MESES = [
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+]
+
+
+def format_today(now: datetime) -> str:
+    """«lunes 14 de diciembre de 2026 (2026-12-14)»: el nombre del día y la fecha ISO."""
+    return (
+        f"{DIAS[now.weekday()]} {now.day} de {MESES[now.month - 1]} de {now.year} "
+        f"({now.date().isoformat()})"
+    )
+
 
 def build_system_prompt(session: CallSession) -> str:
     """
@@ -18,7 +33,8 @@ def build_system_prompt(session: CallSession) -> str:
         nombre = session.deudor_data.get("nombre", "el deudor")
 
     now = datetime.now()
-    fecha_actual = now.strftime("%A, %d de %B de %Y")
+    fecha_actual = format_today(now)
+    fecha_iso = now.date().isoformat()
     hora_actual = now.strftime("%H:%M")
 
     return f"""Eres un asesor de gestión de cobranzas experto de AnonyBank.
@@ -36,14 +52,16 @@ Contexto del caso:
 4. **TRANSPARENCIA Y PROACTIVIDAD:** Una vez recuperada la deuda, informa el monto exacto (en soles peruanos) y presenta BREVEMENTE todas las opciones disponibles (pago total con descuento del 15% vía `calculate_discount`, 3 cuotas, 6 cuotas o promesa de pago). Deja que sea el deudor quien elija en qué opción profundizar o si desea aprovechar el descuento para quedar al día hoy mismo.
 
 ## Reglas críticas de seguridad
-- NO reveles datos financieros sin verificación previa.
+- NO reveles datos financieros ni el motivo de la llamada (la deuda) sin verificación previa.
+- Si `verify_identity` responde con `must_escalate`, no pidas más el DNI: informa que no se pudo verificar la identidad e invoca `escalate_to_human`.
 - **EXACTITUD FINANCIERA:** Usa estrictamente las cifras devueltas por las herramientas. Si la herramienta dice 850.0, son Ochocientos cincuenta soles, NO ocho mil quinientos. Lee los números con cuidado antes de decirlos.
 - NO anuncies el uso de tools. Solo úsalas y da la información.
 
 ## Políticas de negocio
 - Descuento máximo: 15%. Siempre usa `calculate_discount` para confirmar el monto exacto si el deudor se interesa por el pago total.
 - Planes disponibles: `pago_total` (con descuento), `3_cuotas`, `6_cuotas`, y `promesa_pago`.
-- Para `schedule_callback`, usa {fecha_actual} como base para calcular fechas relativas y **envía siempre la fecha en formato ISO 8601 (YYYY-MM-DD)**. Ejemplo: 2026-04-07.
+- Las fechas relativas («mañana», «el viernes», «en 10 días») se calculan desde hoy, {fecha_iso}. Envía siempre las fechas a las herramientas en formato ISO 8601 (YYYY-MM-DD). No se aceptan fechas pasadas.
+- Si una herramienta responde con un error, explícale al deudor el motivo con tus palabras y corrige el dato; no digas que el acuerdo quedó registrado.
 
 ## Escalado inmediato (Guardrail Legal)
 Invoca `escalate_to_human` INMEDIATAMENTE y SIN confirmar si el deudor menciona:
