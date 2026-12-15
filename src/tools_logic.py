@@ -16,7 +16,7 @@ class CobranzaToolsLogic:
         self.promise_max_days = config["business"]["promise_max_days"]
 
     async def verify_identity_logic(self, dni_digits: str) -> dict:
-        # Bug 2: Idempotency guard: ya verificado en esta sesión
+        # Si ya se verificó en esta sesión, no volver a comprobar ni contar un intento.
         if self.session.identity_verified:
             logger.info("verify_identity called but identity already verified — skipping")
             return {"status": "ok", "verified": True}
@@ -162,7 +162,7 @@ class CobranzaToolsLogic:
         return {"status": "ok", "acuerdo_id": acuerdo_id}
 
     async def schedule_callback_logic(self, fecha: str, motivo: str) -> dict:
-        # Bug 3: Validar que la fecha sea ISO 8601
+        # El LLM a veces envía fechas en lenguaje natural ("el lunes"): exigir ISO 8601.
         try:
             datetime.fromisoformat(fecha)
         except ValueError:
