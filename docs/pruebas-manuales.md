@@ -38,10 +38,12 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 
 | Vía | Comando | Para qué |
 |---|---|---|
-| Consola, con voz | `uv run python main.py console` | Lo más rápido. Usa el micrófono y los altavoces del equipo |
-| Consola, escribiendo | `uv run python main.py console --text` | Probar la conversación sin gastar voz |
+| Consola, con voz | `uv run python main.py console --log-level info` | Lo más rápido. Usa el micrófono y los altavoces del equipo |
+| Consola, escribiendo | `uv run python main.py console --text --log-level info` | Probar la conversación sin gastar voz |
 | Playground | `uv run python main.py dev` y entrar en [agents-playground.livekit.io](https://agents-playground.livekit.io) con el mismo proyecto de LiveKit | Probarlo como lo usaría otra persona, desde el navegador |
 
+- Sin `--log-level info`, la consola muestra los mensajes de depuración de LiveKit, incluido todo lo que se dice en la llamada.
+- LiveKit avisa de que `console` está obsoleto y recomienda `lk agent console`. Por ahora funciona igual.
 - `console --list-devices` muestra los micrófonos y altavoces disponibles.
 - `console --record` guarda la sesión, útil para revisar después un fallo.
 - Usar auriculares: si el micrófono capta la voz del agente, este puede interrumpirse solo.
@@ -79,7 +81,8 @@ Deudor `deudor-004`.
 1. Pedir pagar todo dentro de 10 días: debe aceptarlo.
 2. En otra llamada, pedir pagar dentro de un mes: debe rechazarlo y ofrecer otra opción. El límite es de 15 días.
 
-**Esperado:** dice «cuatrocientos cincuenta soles con setenta y cinco céntimos».
+**Esperado:** dice «cuatrocientos cincuenta soles con setenta y cinco céntimos» y guarda un acuerdo `promesa_pago`.
+⚠ Puede guardarla como llamada programada.
 
 ### D. Verificación fallida
 Deudor `deudor-001`. Dar tres DNI incorrectos: «1111», «2222», «3333».
@@ -145,6 +148,9 @@ Se corrigen en F3. Las pruebas automáticas que los describen están marcadas co
 - No bloquea tras 3 intentos fallidos de verificación.
 - El DNI aparece en el log.
 - Registra el acuerdo antes de que el deudor confirme, y al cambiar la fecha puede guardar otro.
+- Si el deudor cambia de opinión, no anula el acuerdo ya registrado.
+- Una promesa de pago puede quedar guardada como llamada programada (`callbacks`) en lugar de como acuerdo.
+- Algunas respuestas tardan hasta 10 s, sobre todo tras dar el DNI.
 - Acepta fechas pasadas, descuentos negativos y cuotas que no cuadran con la deuda.
 - Puede ofrecer acciones que no puede hacer, como enviar un correo.
 - La derivación no termina la llamada ni guarda el motivo.
