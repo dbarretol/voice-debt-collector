@@ -71,11 +71,6 @@ async def test_conversation_reaches_a_saved_agreement(session, config, query):
     ]
 
 
-@pytest.mark.xfail(
-    reason="El saludo menciona la deuda antes de verificar la identidad",
-    raises=AssertionError,
-    strict=True,
-)
 async def test_greeting_instructions_do_not_mention_debt(session, config, monkeypatch):
     instructions = []
     monkeypatch.setattr(
@@ -87,14 +82,15 @@ async def test_greeting_instructions_do_not_mention_debt(session, config, monkey
         await agent_session.start(CobranzaAgent(session, config))
     if not instructions:
         pytest.fail("El agente no pidió generar el saludo")
-    assert "una deuda" not in instructions[0]
+    for word in ("deuda", "pago", "monto", "pendiente"):
+        assert word not in instructions[0].lower()
 
 
-@pytest.mark.xfail(
-    reason="La fecha del prompt no está en formato ISO", raises=AssertionError, strict=True
-)
 def test_prompt_includes_current_date_in_iso(session):
-    assert date.today().isoformat() in build_system_prompt(session)
+    prompt = build_system_prompt(session)
+    assert date.today().isoformat() in prompt
+    for english in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"):
+        assert english not in prompt
 
 
 @pytest.mark.parametrize(
