@@ -86,6 +86,11 @@ flowchart LR
 │       ├── factory.py
 │       ├── google.py
 │       └── livekit.py
+├── scripts/
+│   └── voice_samples.py
+├── docs/
+│   ├── pruebas-manuales.md
+│   └── voces/
 ├── tests/
 └── data/
     ├── deudores.db
@@ -200,6 +205,8 @@ Se elige con `providers.stt` y `providers.tts` en `src/config.yaml`, por separad
 | Límite | Créditos mensuales de LiveKit Inference. Al agotarse, las peticiones fallan | Facturación del proyecto |
 | Modelo y voz | Sección `livekit` | Sección `google` |
 
+Por defecto, `livekit` con la voz Diego. Para elegir otra, hay [muestras de cada voz](docs/voces/README.md) con su configuración.
+
 Con `livekit` no hay que preparar nada más. Con `google` hace falta un proyecto con facturación:
 
 ```powershell
@@ -243,6 +250,8 @@ uv run pytest
 ```
 
 Usan un LLM simulado y una base de datos temporal: no necesitan credenciales, red ni `data/deudores.db`.
+
+Para probar el agente hablando con él, sigue la [pauta de pruebas manuales](docs/pruebas-manuales.md).
 
 Las pruebas marcadas como `xfail` describen fallos conocidos que aún no se han corregido. Para ver la lista:
 
