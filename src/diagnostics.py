@@ -1,7 +1,7 @@
 """
-diagnostics.py — Comprobador de la conexión al LLM
+diagnostics.py — Comprobador de la conexión a los proveedores elegidos
 
-Hace una petición mínima con la configuración actual, sin iniciar LiveKit:
+Hace una petición mínima de STT, LLM y TTS con la configuración actual, sin iniciar LiveKit:
     uv run python -m src.diagnostics
 
 También traduce los errores de conexión a una causa y una acción que la corrige.
@@ -11,30 +11,21 @@ import asyncio
 import logging
 import os
 import sys
-from dataclasses import dataclass
 
 import yaml
 from dotenv import load_dotenv
+from livekit import rtc
 from livekit.agents import APIConnectOptions, llm
+from livekit.agents.utils import http_context
 
-from src.providers.factory import get_providers
+from src.providers.base import BaseLLM, BaseSTT, BaseTTS, Failure, Problem, Provider
+from src.providers.factory import get_provider
 
 logger = logging.getLogger("agente-cobranzas")
 
-ADC_LOGIN = "gcloud auth application-default login"
 
-
-@dataclass(frozen=True)
-class Problem:
-    cause: str
-    action: str
-
-    def __str__(self) -> str:
-        return f"{self.cause} Qué hacer: {self.action}"
-
-
-def missing_env(provider) -> list[str]:
-    """Variables que necesita el LLM elegido y no están definidas."""
+def missing_env(provider: Provider) -> list[str]:
+    """Variables que necesita el proveedor y no están definidas."""
     return [name for name in provider.required_env if not os.getenv(name)]
 
 
@@ -53,144 +44,118 @@ def missing_env_problem(name: str) -> Problem:
     return Problem(f"Falta la variable de entorno {name}.", "añadirla a .env.")
 
 
-def explain_error(error: BaseException, provider) -> Problem:
-    """Traduce un error del LLM. El plugin de LiveKit envuelve el original en __cause__."""
-    chain: list[BaseException] = []
-    current: BaseException | None = error
-    while current is not None and current not in chain:
-        chain.append(current)
-        current = current.__cause__
-
-    names = {type(e).__name__ for e in chain}
-    codes = [getattr(e, "status_code", None) or getattr(e, "code", None) for e in chain]
-    code = next((c for c in codes if isinstance(c, int) and c > 0), None)
-    text = " ".join(
-        f"{e} {getattr(e, 'body', '') or ''} {getattr(e, 'details', '') or ''}" for e in chain
+def explain_error(error: BaseException, provider: Provider) -> Problem:
+    """Traduce un error: primero el proveedor y, si no lo reconoce, causas generales."""
+    failure = Failure(error)
+    if problem := provider.explain(failure):
+        return problem
+    if failure.names & {"ReadTimeout", "TimeoutError", "APITimeoutError"} or failure.code in (
+        500,
+        502,
+        503,
+        504,
+    ):
+        return Problem(
+            "El servicio está saturado o no responde a tiempo.", "reintentar en unos minutos."
+        )
+    return Problem(
+        f"Error no reconocido: {failure.text.strip()[:300]}", "revisar el mensaje original."
     )
-    vertex = provider.auth == "vertex"
 
-    def has(*fragments: str) -> bool:
-        return any(fragment.lower() in text.lower() for fragment in fragments)
 
-    if "DefaultCredentialsError" in names or has("default credentials were not found"):
-        return Problem("No hay credenciales ADC de Google Cloud.", f"ejecutar `{ADC_LOGIN}`.")
-    if "RefreshError" in names:
-        return Problem(
-            "Las credenciales ADC caducaron o fueron revocadas.", f"ejecutar `{ADC_LOGIN}`."
-        )
-    if has("API_KEY_INVALID", "API key not valid"):
-        return Problem(
-            "Google rechaza la API key.",
-            "revisar GOOGLE_API_KEY en .env. Debe ser una clave de la API de Gemini, "
-            "no de Vertex AI.",
-        )
-    if has("thinking_level", "thinking level"):
-        return Problem(
-            f"El modelo {provider.model} no admite el thinking_level configurado.",
-            "cambiar o quitar google.llm.thinking_level.",
-        )
-    if has("BILLING_DISABLED", "billing to be enabled"):
-        return Problem(
-            "El proyecto de Google Cloud no tiene la facturación activa.",
-            "activarla en https://console.cloud.google.com/billing y esperar unos minutos.",
-        )
-    if has("SERVICE_DISABLED", "it is disabled"):
-        service = "aiplatform" if vertex else "generativelanguage"
-        return Problem(
-            f"La API {service}.googleapis.com no está habilitada en el proyecto.",
-            f"ejecutar `gcloud services enable {service}.googleapis.com` y esperar unos minutos.",
-        )
-    if has("CONSUMER_INVALID"):
-        return Problem(
-            "El proyecto de Google Cloud no existe o la cuenta no tiene acceso a él.",
-            "revisar GOOGLE_CLOUD_PROJECT en .env.",
-        )
-    if code in (401, 403):
-        if vertex:
-            return Problem(
-                "La cuenta de Google Cloud no tiene permiso para usar Vertex AI.",
-                "asignarle el rol «Vertex AI User» en el proyecto, "
-                f"o cambiar de cuenta con `{ADC_LOGIN}`.",
-            )
-        return Problem(
-            "La API key no tiene permiso para usar la API de Gemini.",
-            "revisar las restricciones de la clave o crear otra en "
-            "https://aistudio.google.com/apikey.",
-        )
-    if code == 404:
-        if vertex:
-            return Problem(
-                f"El modelo {provider.model} no existe o no está disponible en "
-                f"la ubicación {provider.location}.",
-                "probar con location: global o cambiar google.llm.vertex.model.",
-            )
-        return Problem(
-            f"El modelo {provider.model} no existe o no está disponible con API key.",
-            "cambiar google.llm.api_key.model.",
-        )
-    if code == 429:
-        if vertex:
-            return Problem(
-                "Se superó la cuota de Vertex AI.",
-                "esperar y reintentar, o revisar las cuotas del proyecto.",
-            )
-        return Problem(
-            "Se superó el límite de uso de la API key.",
-            "esperar (el límite diario se reinicia a medianoche, hora del Pacífico), "
-            "usar un modelo más ligero, activar el plan de pago o cambiar a auth: vertex. "
-            "Límites: https://aistudio.google.com/rate-limit.",
-        )
-    if "ReadTimeout" in names or "TimeoutError" in names or code in (500, 502, 503, 504):
-        return Problem(
-            "Gemini está saturado o no responde a tiempo.",
-            "reintentar en unos minutos o cambiar de modelo.",
-        )
-    return Problem(f"Error no reconocido: {text.strip()[:300]}", "revisar el mensaje original.")
+def log_errors(label: str, model, provider: Provider) -> None:
+    """Explica en el log los errores de un componente durante la llamada."""
+
+    def _on_error(event) -> None:
+        level = logging.WARNING if event.recoverable else logging.ERROR
+        logger.log(level, "Fallo del %s. %s", label, explain_error(event.error, provider))
+
+    model.on("error", _on_error)
 
 
 class LLMMonitor:
     """Cuenta las peticiones de una llamada y explica en el log los errores del LLM."""
 
-    def __init__(self, model: llm.LLM, provider) -> None:
+    def __init__(self, model: llm.LLM, provider: BaseLLM) -> None:
         self.answered = 0
         self.failed = 0
-        self._provider = provider
         model.on("metrics_collected", self._on_metrics)
         model.on("error", self._on_error)
+        log_errors("LLM", model, provider)
 
     def _on_metrics(self, _metrics) -> None:
         self.answered += 1
 
-    def _on_error(self, event: llm.LLMError) -> None:
+    def _on_error(self, _event) -> None:
         self.failed += 1
-        level = logging.WARNING if event.recoverable else logging.ERROR
-        logger.log(level, "Fallo del LLM. %s", explain_error(event.error, self._provider))
 
 
-async def check_llm(provider, timeout: float = 30.0) -> Problem | None:
-    """Pide una respuesta mínima. Retorna None si funciona."""
-    for name in missing_env(provider):
-        return missing_env_problem(name)
-    try:
-        model = provider.create()
-    except Exception as e:
-        return explain_error(e, provider)
-
+async def _try_llm(model, options: APIConnectOptions) -> None:
     context = llm.ChatContext.empty()
     context.add_message(role="user", content="Responde solo: hola")
+    async with model.chat(chat_ctx=context, conn_options=options) as stream:
+        async for _ in stream:
+            pass
+
+
+async def _try_tts(model, options: APIConnectOptions) -> None:
+    async with model.stream(conn_options=options) as stream:
+        stream.push_text("Hola.")
+        stream.end_input()
+        async for _ in stream:
+            pass
+
+
+async def _try_stt(model, options: APIConnectOptions) -> None:
+    """Envía un segundo de silencio: basta para saber si acepta la conexión."""
+    silence = rtc.AudioFrame(
+        b"\0" * 640, sample_rate=16000, num_channels=1, samples_per_channel=320
+    )
+    async with model.stream(conn_options=options) as stream:
+        for _ in range(50):
+            stream.push_frame(silence)
+        stream.end_input()
+        async for _ in stream:
+            pass
+
+
+async def check(provider: Provider, timeout: float = 30.0) -> Problem | None:
+    """Hace una petición mínima. Retorna None si funciona."""
+    for name in missing_env(provider):
+        return missing_env_problem(name)
+
+    attempt = {BaseSTT: _try_stt, BaseTTS: _try_tts, BaseLLM: _try_llm}
+    run = next(function for kind, function in attempt.items() if isinstance(provider, kind))
+    model = None
     try:
-        async with asyncio.timeout(timeout):
-            async with model.chat(
-                chat_ctx=context,
-                conn_options=APIConnectOptions(max_retry=0, timeout=timeout),
-            ) as stream:
-                async for _ in stream:
-                    pass
+        async with http_context.open(), asyncio.timeout(timeout):
+            model = provider.create()
+            await run(model, APIConnectOptions(max_retry=0, timeout=timeout))
     except Exception as e:
         return explain_error(e, provider)
     finally:
-        await model.aclose()
+        if model is not None:
+            await model.aclose()
     return None
+
+
+async def check_all(config: dict) -> bool:
+    """Comprueba los tres componentes elegidos y muestra el resultado de cada uno."""
+    ok = True
+    for component in ("stt", "llm", "tts"):
+        try:
+            provider = get_provider(component, config)
+        except ValueError as e:
+            print(f"{component.upper()}\n  [ERROR] Configuración: {e}")
+            ok = False
+            continue
+        print(f"{component.upper()}: {provider.describe()}")
+        if problem := await check(provider):
+            print(f"  [ERROR] {problem.cause}\n          Qué hacer: {problem.action}")
+            ok = False
+        else:
+            print("  [OK] Responde.")
+    return ok
 
 
 def main() -> int:
@@ -200,19 +165,7 @@ def main() -> int:
     logging.getLogger("asyncio").setLevel(logging.CRITICAL)
     with open("src/config.yaml", encoding="utf-8") as f:
         config = yaml.safe_load(f)
-    try:
-        provider = get_providers(config)[2]
-    except ValueError as e:
-        print(f"[ERROR] Configuración: {e}")
-        return 1
-
-    print(f"LLM: {provider.describe()}")
-    problem = asyncio.run(check_llm(provider))
-    if problem:
-        print(f"[ERROR] {problem.cause}\n        Qué hacer: {problem.action}")
-        return 1
-    print("[OK] El LLM responde.")
-    return 0
+    return 0 if asyncio.run(check_all(config)) else 1
 
 
 if __name__ == "__main__":

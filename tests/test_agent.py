@@ -108,15 +108,15 @@ def test_startup_only_requires_variables_of_the_chosen_mode(
     config, monkeypatch, auth, needed, other
 ):
     config["google"]["llm"]["auth"] = auth
-    provider = get_providers(config)[2]
+    providers = get_providers(config)
     for name in [*main.REQUIRED_ENV_VARS, needed]:
         monkeypatch.setenv(name, "valor")
     monkeypatch.delenv(other, raising=False)
-    assert main.validate_env_vars(provider) is True
+    assert main.validate_env_vars(providers) is True
 
     monkeypatch.delenv(needed)
-    assert main.validate_env_vars(provider) is False
+    assert main.validate_env_vars(providers) is False
 
     monkeypatch.setenv(needed, "valor")
     monkeypatch.delenv("LIVEKIT_URL")
-    assert main.validate_env_vars(provider) is False
+    assert main.validate_env_vars(providers) is False

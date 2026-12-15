@@ -1,6 +1,6 @@
 # Agente de Cobranzas por Voz
 
-Agente conversacional de voz para gestión de cobranzas construido con **LiveKit Agents**, **Google Cloud** y **SQLite**.
+Agente conversacional de voz para gestión de cobranzas construido con **LiveKit Agents**, **Gemini** y **SQLite**. La voz puede ser de **LiveKit Inference** o de **Google Cloud**.
 
 Valida la identidad del deudor antes de revelar deuda, ofrece opciones de regularización y permite:
 
@@ -46,8 +46,9 @@ El sistema está dividido en módulos simples:
 - **`src/prompt.py`**: construye el system prompt dinámico.
 - **`src/session.py`**: mantiene el estado de la llamada.
 - **`src/tools_logic.py`**: implementa reglas de negocio y persistencia.
-- **`src/providers/`**: crea STT, TTS y LLM con patrón Factory.
-- **`src/diagnostics.py`**: comprueba la conexión al LLM y explica sus errores.
+- **`src/providers/`**: crea STT, TTS y LLM con patrón Factory. Cada uno se elige por separado.
+- **`src/speech.py`**: escribe los montos con letras antes de enviarlos a la voz.
+- **`src/diagnostics.py`**: comprueba la conexión a STT, LLM y TTS, y explica sus errores.
 - **`src/config.yaml`**: configuración del agente, modelos y negocio.
 
 ```mermaid
@@ -78,11 +79,18 @@ flowchart LR
 │   ├── session.py
 │   ├── tools_logic.py
 │   ├── diagnostics.py
+│   ├── speech.py
 │   ├── config.yaml
 │   └── providers/
 │       ├── base.py
 │       ├── factory.py
-│       └── google.py
+│       ├── google.py
+│       └── livekit.py
+├── scripts/
+│   └── voice_samples.py
+├── docs/
+│   ├── pruebas-manuales.md
+│   └── voces/
 ├── tests/
 └── data/
     ├── deudores.db
@@ -130,7 +138,19 @@ agent:
   language: "es-419"
   demo_debtor_id: "deudor-001"
 
-provider: "google"
+providers:
+  stt: "livekit"    # livekit | google
+  tts: "livekit"    # livekit | google
+  llm: "google"     # google
+
+livekit:
+  stt:
+    model: "deepgram/nova-3"
+    language: "es-419"
+  tts:
+    model: "inworld/inworld-tts-2"
+    voice: "Diego"
+    language: "es"
 
 google:
   llm:
@@ -173,11 +193,21 @@ uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); 
 
 ### 3) Configurar variables de entorno
 
-Copiar `.env.example` como `.env` y completar las tres variables de LiveKit. Las de Google dependen del modo elegido en el paso 5.
+Copiar `.env.example` como `.env` y completar las tres variables de LiveKit. Las de Google dependen de los pasos 4 y 5.
 
-### 4) Preparar Google Cloud para la voz
+### 4) Elegir la voz
 
-El STT y el TTS usan Google Cloud **aunque Gemini use API key**. Hace falta un proyecto con facturación:
+Se elige con `providers.stt` y `providers.tts` en `src/config.yaml`, por separado. Si el proveedor elegido falla, el agente no cambia a otro por su cuenta.
+
+| | `livekit` | `google` |
+|---|---|---|
+| Credenciales | Las de LiveKit del paso 3 | Una sesión de Google Cloud (ADC) |
+| Límite | Créditos mensuales de LiveKit Inference. Al agotarse, las peticiones fallan | Facturación del proyecto |
+| Modelo y voz | Sección `livekit` | Sección `google` |
+
+Por defecto, `livekit` con la voz Diego. Para elegir otra, hay [muestras de cada voz](docs/voces/README.md) con su configuración.
+
+Con `livekit` no hay que preparar nada más. Con `google` hace falta un proyecto con facturación:
 
 ```powershell
 gcloud services enable speech.googleapis.com texttospeech.googleapis.com --project TU_PROYECTO
@@ -192,18 +222,18 @@ Se elige con `google.llm.auth` en `src/config.yaml`. Si el modo elegido falla, e
 | | `api_key` | `vertex` |
 |---|---|---|
 | En `.env` | `GOOGLE_API_KEY`, creada en [AI Studio](https://aistudio.google.com/apikey) | `GOOGLE_CLOUD_PROJECT` |
-| Además | Nada | La sesión del paso 4 y `gcloud services enable aiplatform.googleapis.com --project TU_PROYECTO` |
+| Además | Nada | La sesión de Google Cloud (ADC) del paso 4 y `gcloud services enable aiplatform.googleapis.com --project TU_PROYECTO` |
 | Recomendado para | Desarrollo | Demo |
 
 La capa gratuita de la API key tiene límites por minuto y por día. Con `agent.preemptive_generation: false` se gastan menos peticiones.
 
-### 6) Comprobar la conexión a Gemini
+### 6) Comprobar las conexiones
 
 ```bash
 uv run python -m src.diagnostics
 ```
 
-Hace una petición mínima, sin iniciar LiveKit. Si algo falla, indica la causa y cómo corregirla.
+Hace una petición mínima de STT, LLM y TTS con los proveedores elegidos, sin iniciar el agente. Si algo falla, indica la causa y cómo corregirla. Con voz de LiveKit confirma que responde, pero no cuántos créditos quedan.
 
 ### 7) Ejecutar el worker
 
@@ -221,6 +251,8 @@ uv run pytest
 
 Usan un LLM simulado y una base de datos temporal: no necesitan credenciales, red ni `data/deudores.db`.
 
+Para probar el agente hablando con él, sigue la [pauta de pruebas manuales](docs/pruebas-manuales.md).
+
 Las pruebas marcadas como `xfail` describen fallos conocidos que aún no se han corregido. Para ver la lista:
 
 ```bash
@@ -231,9 +263,10 @@ uv run pytest -rx
 
 ## Notas técnicas
 
-- `main.py` valida antes de iniciar las variables de LiveKit y las del modo de Gemini elegido.
+- `main.py` valida antes de iniciar las variables de LiveKit y las de los proveedores elegidos.
 - Si Gemini corta una respuesta, el agente se disculpa y repite la frase interrumpida. Si no responde, usa una frase fija.
 - Al terminar cada llamada, el log indica cuántas peticiones se hicieron al LLM.
+- Los montos se envían a la voz escritos con letras (`S/ 850.50` → «ochocientos cincuenta soles con cincuenta céntimos»), porque muchas voces los leen mal en cifras.
 - Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
 - La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
 - El saludo inicial usa streaming con `generate_reply()` para mejorar la experiencia de voz.

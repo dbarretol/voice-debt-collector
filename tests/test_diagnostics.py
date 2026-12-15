@@ -5,11 +5,12 @@ import logging
 import pytest
 from google.auth.exceptions import DefaultCredentialsError
 from google.genai.errors import ClientError, ServerError
-from livekit.agents import AgentSession, APIConnectionError, APIStatusError
+from livekit.agents import AgentSession, APIConnectionError, APIError, APIStatusError
 
 from src.agent import CobranzaAgent
-from src.diagnostics import LLMMonitor, check_llm, explain_error
-from src.providers.google import GoogleLLM
+from src.diagnostics import LLMMonitor, check, check_all, explain_error
+from src.providers.google import GoogleLLM, GoogleSTT, GoogleTTS
+from src.providers.livekit import LiveKitSTT, LiveKitTTS
 from tests.fake_llm import FakeLLM, Reply
 
 
@@ -86,14 +87,14 @@ def test_unknown_error_keeps_the_original_message(config):
 )
 async def test_check_reports_the_missing_variable(config, monkeypatch, auth, name):
     monkeypatch.delenv(name, raising=False)
-    problem = await check_llm(provider(config, auth))
+    problem = await check(provider(config, auth))
     assert name in problem.cause
 
 
 async def test_check_explains_an_unsupported_thinking_level(config, monkeypatch):
     monkeypatch.setenv("GOOGLE_API_KEY", "clave-demo")
     config["google"]["llm"]["api_key"]["model"] = "gemini-2.5-flash"
-    problem = await check_llm(provider(config, "api_key"))
+    problem = await check(provider(config, "api_key"))
     assert "thinking_level" in problem.cause
 
 
@@ -101,11 +102,11 @@ async def test_check_reports_success_and_failure(config, monkeypatch):
     chosen = provider(config, "api_key")
     monkeypatch.setenv("GOOGLE_API_KEY", "clave-demo")
     monkeypatch.setattr(chosen, "create", lambda: FakeLLM(Reply(text="hola")))
-    assert await check_llm(chosen) is None
+    assert await check(chosen) is None
 
     failure = wrapped(google_error(429, "RESOURCE_EXHAUSTED"))
     monkeypatch.setattr(chosen, "create", lambda: FakeLLM(Reply(error=failure)))
-    assert "límite de uso" in (await check_llm(chosen)).cause
+    assert "límite de uso" in (await check(chosen)).cause
 
 
 async def test_monitor_counts_requests_and_explains_errors(session, config, caplog):
@@ -120,3 +121,89 @@ async def test_monitor_counts_requests_and_explains_errors(session, config, capl
             await agent_session.generate_reply(user_input="Hola")
     assert (monitor.answered, monitor.failed) == (1, 1)
     assert "no está disponible en la ubicación global" in caplog.text
+
+
+def gateway_error(data: str) -> APIError:
+    """Error del TTS de LiveKit Inference, como llegó en las pruebas reales."""
+    return APIError(f'LiveKit Inference TTS returned error: {{"type":"error","data":"{data}"}}')
+
+
+@pytest.mark.parametrize(
+    ("kind", "error", "cause", "action"),
+    [
+        (
+            LiveKitTTS,
+            APIStatusError("Too Many Requests", status_code=429, retryable=False),
+            "créditos",
+            "providers.tts: google",
+        ),
+        (
+            LiveKitSTT,
+            APIError("rechazado", body={"category": "credits"}),
+            "créditos",
+            "providers.stt: google",
+        ),
+        (
+            LiveKitSTT,
+            APIStatusError("Unauthorized", status_code=401),
+            "credenciales",
+            "LIVEKIT_API_KEY",
+        ),
+        (LiveKitTTS, gateway_error("Unknown voice: X not found!"), "voz", "livekit.tts.voice"),
+        (
+            LiveKitTTS,
+            gateway_error("TTS provider completed without producing audio"),
+            "voz",
+            "livekit.tts.voice",
+        ),
+        (LiveKitTTS, gateway_error("x: model not found"), "modelo", "livekit.tts.model"),
+        (LiveKitSTT, APIError("x", body={"code": 2004}), "modelo", "livekit.stt.model"),
+        (LiveKitSTT, APIError("x", body={"code": 2006}), "idioma", "livekit.stt.language"),
+        (
+            GoogleSTT,
+            ValueError("Application default credentials must be available when using Google STT"),
+            "credenciales ADC",
+            "application-default login",
+        ),
+        (
+            GoogleSTT,
+            APIStatusError('The model "chirp_2" does not exist in "global"', status_code=400),
+            "chirp_2",
+            "google.stt_location",
+        ),
+        (
+            GoogleTTS,
+            APIStatusError("Voice `X` not found.", status_code=404),
+            "voz",
+            "google.tts_voice_name",
+        ),
+        (
+            GoogleTTS,
+            APIStatusError("SERVICE_DISABLED", status_code=403),
+            "texttospeech.googleapis.com no está habilitada",
+            "gcloud services enable",
+        ),
+    ],
+)
+def test_voice_errors_give_their_cause_and_action(config, kind, error, cause, action):
+    problem = explain_error(error, kind(config))
+    assert cause in problem.cause
+    assert action in problem.action
+
+
+@pytest.mark.parametrize("kind", [LiveKitSTT, LiveKitTTS])
+async def test_check_reports_missing_livekit_keys(config, monkeypatch, kind):
+    monkeypatch.delenv("LIVEKIT_API_KEY", raising=False)
+    assert "LIVEKIT_API_KEY" in (await check(kind(config))).cause
+
+
+async def test_check_all_continues_after_a_wrong_selector(config, monkeypatch, capsys):
+    """Un componente mal configurado no impide ver el estado de los demás."""
+    for name in ("LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    config["providers"] = {"stt": "otro", "llm": "google", "tts": "livekit"}
+    assert await check_all(config) is False
+    output = capsys.readouterr().out
+    assert "providers.stt" in output
+    assert "Falta GOOGLE_API_KEY" in output
+    assert "LIVEKIT_API_KEY" in output

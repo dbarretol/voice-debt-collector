@@ -27,9 +27,10 @@ from livekit.agents import (
 from livekit.plugins import noise_cancellation, silero
 
 from src.agent import CobranzaAgent
-from src.diagnostics import LLMMonitor, missing_env, missing_env_problem
+from src.diagnostics import LLMMonitor, log_errors, missing_env, missing_env_problem
 from src.providers.factory import get_providers
 from src.session import CallSession
+from src.speech import speak_amounts
 
 # Req 13.4: load_dotenv() al inicio, antes de acceder a cualquier variable de entorno
 load_dotenv()
@@ -49,8 +50,8 @@ def load_config(path: str = "src/config.yaml") -> dict:
         return yaml.safe_load(f)
 
 
-def validate_env_vars(llm_provider) -> bool:
-    """Valida las variables de LiveKit y las que necesita el LLM elegido.
+def validate_env_vars(providers) -> bool:
+    """Valida las variables de LiveKit y las que necesitan los proveedores elegidos.
 
     Req 1.4: Si falta una variable requerida, registra error descriptivo
     y retorna False para detener la inicialización.
@@ -59,10 +60,11 @@ def validate_env_vars(llm_provider) -> bool:
     if missing:
         for var in missing:
             logger.error("Variable de entorno requerida no definida: %s", var)
-    missing_llm = missing_env(llm_provider)
-    for var in missing_llm:
+    needed = {var for provider in providers for var in missing_env(provider)}
+    missing_provider = sorted(needed - set(missing))
+    for var in missing_provider:
         logger.error("%s", missing_env_problem(var))
-    return not missing and not missing_llm
+    return not missing and not missing_provider
 
 
 def initialize() -> dict | None:
@@ -77,12 +79,12 @@ def initialize() -> dict | None:
 
     config = load_config()
     try:
-        _, _, llm_provider = get_providers(config)
+        providers = get_providers(config)
     except ValueError as e:
         logger.error("Configuración no válida: %s", e)
         return None
 
-    if not validate_env_vars(llm_provider):
+    if not validate_env_vars(providers):
         return None
 
     # Req 1.3: registrar URL de LiveKit y nombre del agente al iniciar
@@ -90,13 +92,15 @@ def initialize() -> dict | None:
     agent_name = config.get("agent", {}).get("name", "agente-cobranzas")
     logger.info("LiveKit URL: %s", livekit_url)
     logger.info("Nombre del agente: %s", agent_name)
-    logger.info("LLM: %s", llm_provider.describe())
+    for label, provider in zip(("STT", "TTS", "LLM"), providers):
+        logger.info("%s: %s", label, provider.describe())
 
     return config
 
 
 def prewarm(proc: agents.JobProcess):
-    """Pre-carga los modelos (VAD) para reducir la latencia inicial."""
+    """Pre-carga el VAD y los plugins de los proveedores para reducir la latencia inicial."""
+    get_providers(load_config())
     proc.userdata["vad"] = silero.VAD.load()
 
 
@@ -124,6 +128,8 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     llm_monitor = LLMMonitor(llm, llm_provider)
+    log_errors("STT", stt, stt_provider)
+    log_errors("TTS", tts, tts_provider)
 
     if session.deudor_data:
         logger.info(
@@ -164,6 +170,8 @@ async def entrypoint(ctx: JobContext) -> None:
         # Un solo reintento: con los 3 por defecto, si Gemini no responde hay más de
         # 40 segundos de silencio antes de que el agente diga algo.
         conn_options=SessionConnectOptions(llm_conn_options=APIConnectOptions(max_retry=1)),
+        # Los dos primeros son los que LiveKit aplica por defecto.
+        tts_text_transforms=["filter_markdown", "filter_emoji", speak_amounts],
         userdata=session,
     )
 

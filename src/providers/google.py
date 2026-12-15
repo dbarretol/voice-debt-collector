@@ -11,7 +11,61 @@ import os
 
 from livekit.plugins import google
 
-from src.providers.base import BaseLLM, BaseSTT, BaseTTS
+from src.providers.base import BaseLLM, BaseSTT, BaseTTS, Failure, Problem
+
+ADC_LOGIN = "gcloud auth application-default login"
+
+
+def _explain_common(failure: Failure, service: str) -> Problem | None:
+    """Problemas de credenciales y de proyecto, comunes a todos los servicios de Google."""
+    if "DefaultCredentialsError" in failure.names or failure.has(
+        "default credentials were not found", "default credentials must be available"
+    ):
+        return Problem("No hay credenciales ADC de Google Cloud.", f"ejecutar `{ADC_LOGIN}`.")
+    if "RefreshError" in failure.names:
+        return Problem(
+            "Las credenciales ADC caducaron o fueron revocadas.", f"ejecutar `{ADC_LOGIN}`."
+        )
+    if failure.has("requires a quota project"):
+        return Problem(
+            "Las credenciales ADC no indican a qué proyecto cargar el uso.",
+            "ejecutar `gcloud auth application-default set-quota-project TU_PROYECTO`.",
+        )
+    if failure.has("BILLING_DISABLED", "billing to be enabled"):
+        return Problem(
+            "El proyecto de Google Cloud no tiene la facturación activa.",
+            "activarla en https://console.cloud.google.com/billing y esperar unos minutos.",
+        )
+    if failure.has("SERVICE_DISABLED", "it is disabled"):
+        return Problem(
+            f"La API {service}.googleapis.com no está habilitada en el proyecto.",
+            f"ejecutar `gcloud services enable {service}.googleapis.com` y esperar unos minutos.",
+        )
+    if failure.has("CONSUMER_INVALID"):
+        return Problem(
+            "El proyecto de Google Cloud no existe o la cuenta no tiene acceso a él.",
+            "revisar GOOGLE_CLOUD_PROJECT en .env y el proyecto de cuota de ADC.",
+        )
+    return None
+
+
+def _explain_voice(failure: Failure, service: str, config_hint: Problem) -> Problem | None:
+    """Errores de Speech-to-Text y Text-to-Speech."""
+    if problem := _explain_common(failure, service):
+        return problem
+    if failure.code in (401, 403):
+        return Problem(
+            f"La cuenta de Google Cloud no tiene permiso para usar {service}.googleapis.com.",
+            f"revisar los roles de la cuenta en el proyecto, o cambiar de cuenta con `{ADC_LOGIN}`.",
+        )
+    if failure.code == 429:
+        return Problem(
+            f"Se superó la cuota de {service}.googleapis.com.",
+            "esperar y reintentar, o revisar las cuotas del proyecto.",
+        )
+    if failure.code in (400, 404, 501):
+        return config_hint
+    return None
 
 
 class GoogleSTT(BaseSTT):
@@ -20,6 +74,20 @@ class GoogleSTT(BaseSTT):
         self._language = google_cfg.get("stt_language", "es-419")
         self._model = google_cfg.get("stt_model", "chirp_2")
         self._location = google_cfg.get("stt_location", "global")
+
+    def describe(self) -> str:
+        return f"Google Cloud, modelo {self._model}, ubicación {self._location}"
+
+    def explain(self, failure: Failure) -> Problem | None:
+        return _explain_voice(
+            failure,
+            "speech",
+            Problem(
+                f"Google no admite el modelo {self._model} con el idioma {self._language} "
+                f"en la ubicación {self._location}.",
+                "revisar google.stt_model, google.stt_language y google.stt_location.",
+            ),
+        )
 
     def create(self) -> google.STT:
         """
@@ -55,6 +123,20 @@ class GoogleTTS(BaseTTS):
         self._speaking_rate = google_cfg.get("tts_speaking_rate", 1.0)
         self._location = google_cfg.get("tts_location", "global")
         self._prompt = google_cfg.get("tts_prompt")  # optional style prompt
+
+    def describe(self) -> str:
+        return f"Google Cloud, voz {self._voice_name}, ubicación {self._location}"
+
+    def explain(self, failure: Failure) -> Problem | None:
+        return _explain_voice(
+            failure,
+            "texttospeech",
+            Problem(
+                f"Google no admite la voz {self._voice_name} con el idioma {self._language} "
+                f"en la ubicación {self._location}.",
+                "revisar google.tts_voice_name, google.tts_language y google.tts_location.",
+            ),
+        )
 
     def create(self) -> google.TTS:
         kwargs: dict = dict(
@@ -113,6 +195,64 @@ class GoogleLLM(BaseLLM):
             f"Gemini por Vertex AI, modelo {self.model}, "
             f"proyecto {os.getenv('GOOGLE_CLOUD_PROJECT')}, ubicación {self.location}"
         )
+
+    def explain(self, failure: Failure) -> Problem | None:
+        vertex = self.auth == "vertex"
+        service = "aiplatform" if vertex else "generativelanguage"
+        if problem := _explain_common(failure, service):
+            return problem
+        if failure.has("API_KEY_INVALID", "API key not valid"):
+            return Problem(
+                "Google rechaza la API key.",
+                "revisar GOOGLE_API_KEY en .env. Debe ser una clave de la API de Gemini, "
+                "no de Vertex AI.",
+            )
+        if failure.has("thinking_level", "thinking level"):
+            return Problem(
+                f"El modelo {self.model} no admite el thinking_level configurado.",
+                "cambiar o quitar google.llm.thinking_level.",
+            )
+        if failure.code in (401, 403):
+            if vertex:
+                return Problem(
+                    "La cuenta de Google Cloud no tiene permiso para usar Vertex AI.",
+                    "asignarle el rol «Vertex AI User» en el proyecto, "
+                    f"o cambiar de cuenta con `{ADC_LOGIN}`.",
+                )
+            return Problem(
+                "La API key no tiene permiso para usar la API de Gemini.",
+                "revisar las restricciones de la clave o crear otra en "
+                "https://aistudio.google.com/apikey.",
+            )
+        if failure.code == 404:
+            if vertex:
+                return Problem(
+                    f"El modelo {self.model} no existe o no está disponible en "
+                    f"la ubicación {self.location}.",
+                    "probar con location: global o cambiar google.llm.vertex.model.",
+                )
+            return Problem(
+                f"El modelo {self.model} no existe o no está disponible con API key.",
+                "cambiar google.llm.api_key.model.",
+            )
+        if failure.code == 429:
+            if vertex:
+                return Problem(
+                    "Se superó la cuota de Vertex AI.",
+                    "esperar y reintentar, o revisar las cuotas del proyecto.",
+                )
+            return Problem(
+                "Se superó el límite de uso de la API key.",
+                "esperar (el límite diario se reinicia a medianoche, hora del Pacífico), "
+                "usar un modelo más ligero, activar el plan de pago o cambiar a auth: vertex. "
+                "Límites: https://aistudio.google.com/rate-limit.",
+            )
+        if failure.code in (500, 502, 503, 504):
+            return Problem(
+                "Gemini está saturado o no responde a tiempo.",
+                "reintentar en unos minutos o cambiar de modelo.",
+            )
+        return None
 
     def create(self) -> google.LLM:
         # vertexai se pasa siempre: si no, el plugin lo lee de GOOGLE_GENAI_USE_VERTEXAI.

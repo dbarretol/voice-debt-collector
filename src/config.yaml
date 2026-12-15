@@ -6,8 +6,23 @@ agent:
   # pero gasta más peticiones. Conviene false con la capa gratuita y true en la demo.
   preemptive_generation: false
 
-provider: "google"
+# Proveedor de cada componente. Se cambian por separado.
+providers:
+  stt: "livekit"    # livekit | google
+  tts: "livekit"    # livekit | google
+  llm: "google"     # google
 
+# Voz con LiveKit Inference: usa las claves de LiveKit, con un tope mensual de créditos.
+livekit:
+  stt:
+    model: "deepgram/nova-3"
+    language: "es-419"
+  tts:
+    model: "inworld/inworld-tts-2"
+    voice: "Diego"               # voz masculina, español de México
+    language: "es"
+
+# La voz de Google Cloud usa ADC: gcloud auth application-default login
 google:
   stt_language: "es-419"
   stt_model: "chirp_2"           # opciones: chirp, chirp_2, chirp_3 — chirp_2 requiere ubicación regional
