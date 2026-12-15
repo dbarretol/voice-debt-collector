@@ -281,7 +281,7 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
 - La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
 - El saludo inicial usa streaming con `generate_reply()` para mejorar la experiencia de voz.
-- Se agregaron validaciones e idempotencia para evitar duplicados en acuerdos y callbacks.
+- Las reglas de negocio las aplica el código, no el prompt: tras 3 intentos fallidos se bloquea la verificación; los descuentos van de 0 al máximo configurado; el monto del acuerdo debe cuadrar con la deuda; no se aceptan fechas pasadas, y el mismo acuerdo o la misma llamada no se guardan dos veces.
 
 ---
 
