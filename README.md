@@ -261,6 +261,17 @@ uv run pytest -rx
 
 ---
 
+## Problemas frecuentes
+
+Para la mayoría de errores de configuración, `uv run python -m src.diagnostics` indica la causa y cómo corregirla. Además:
+
+- **El agente no encuentra al deudor en el Playground de LiveKit.** El Playground crea salas con nombres al azar. Por eso el deudor se fija con `agent.demo_debtor_id` en `src/config.yaml` (`deudor-001` a `deudor-005`).
+- **STT de Google: idioma o modelo no admitido.** `latest_long` y `latest_short` no admiten `es-419`: usar `chirp_2` o `chirp_3`. Estos modelos son regionales y no existen en `global`, así que `google.stt_location` debe ser una región, por ejemplo `us-central1`.
+- **TTS de Google: «only Chirp 3: HD voices are supported for streaming synthesis».** El agente sintetiza en streaming, y eso solo lo admiten las voces Chirp 3 HD (`es-US-Chirp3-HD-*`). Las de Gemini TTS no sirven aquí.
+- **Gemini: modelo no encontrado (404) aunque aparece en la lista.** Algunos modelos en vista previa se listan pero el proyecto no tiene acceso. Usar un modelo estable.
+
+---
+
 ## Notas técnicas
 
 - `main.py` valida antes de iniciar las variables de LiveKit y las de los proveedores elegidos.

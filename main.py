@@ -32,7 +32,7 @@ from src.providers.factory import get_providers
 from src.session import CallSession
 from src.speech import speak_amounts
 
-# Req 13.4: load_dotenv() al inicio, antes de acceder a cualquier variable de entorno
+# Cargar .env antes de leer cualquier variable de entorno.
 load_dotenv()
 
 logger = logging.getLogger("agente-cobranzas")
@@ -53,8 +53,8 @@ def load_config(path: str = "src/config.yaml") -> dict:
 def validate_env_vars(providers) -> bool:
     """Valida las variables de LiveKit y las que necesitan los proveedores elegidos.
 
-    Req 1.4: Si falta una variable requerida, registra error descriptivo
-    y retorna False para detener la inicialización.
+    Si falta alguna, registra cuál y cómo conseguirla, y retorna False para no
+    iniciar el worker.
     """
     missing = [var for var in REQUIRED_ENV_VARS if not os.getenv(var)]
     if missing:
@@ -87,7 +87,7 @@ def initialize() -> dict | None:
     if not validate_env_vars(providers):
         return None
 
-    # Req 1.3: registrar URL de LiveKit y nombre del agente al iniciar
+    # Dejar en el log a qué servidor se conecta y con qué proveedores.
     livekit_url = os.getenv("LIVEKIT_URL")
     agent_name = config.get("agent", {}).get("name", "agente-cobranzas")
     logger.info("LiveKit URL: %s", livekit_url)
@@ -115,9 +115,8 @@ async def entrypoint(ctx: JobContext) -> None:
     deudor_id = config.get("agent", {}).get("demo_debtor_id") or ctx.room.name
     session = CallSession()
 
-    # Bug 1: Obtener providers antes de load_debtor para que la resolución ADC
-    # de Google ocurra en paralelo con la consulta a la DB, reduciendo el tiempo
-    # de bloqueo antes de AgentSession.start()
+    # Crear STT, TTS y LLM en paralelo con la consulta del deudor: las credenciales
+    # de Google tardan en resolverse y así no retrasan el inicio de la sesión.
     stt_provider, tts_provider, llm_provider = get_providers(config)
 
     stt, tts, llm, _ = await asyncio.gather(
@@ -189,7 +188,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 elif session.identity_attempts >= 3:
                     logger.warning("Máximo de intentos de verificación alcanzado.")
             elif tool_name == "get_debt_info":
-                # Bug 7: Manejar explícitamente errores en la recuperación de deuda
+                # Si no se pudo leer la deuda, dejarlo como error en el log.
                 result = output.output if isinstance(output.output, dict) else {}
                 if result.get("status") == "error":
                     logger.error("get_debt_info falló: %s", result.get("error"))
@@ -209,7 +208,7 @@ async def entrypoint(ctx: JobContext) -> None:
             "Peticiones al LLM: %d con respuesta, %d con error",
             llm_monitor.answered, llm_monitor.failed,
         )
-        # Bug 8: Diferenciar severidad del error en el cierre de sesión
+        # Al cerrar con error, indicar si LiveKit lo consideró recuperable.
         if ev.error:
             recoverable = getattr(ev.error, "recoverable", None)
             logger.error(
@@ -238,4 +237,9 @@ if __name__ == "__main__":
     config = initialize()
     if config is None:
         sys.exit(1)
+    # LiveKit pone su propio formato de log al arrancar: quitar el de initialize()
+    # para que cada línea salga una sola vez.
+    root_logger = logging.getLogger()
+    for handler in root_logger.handlers[:]:
+        root_logger.removeHandler(handler)
     agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))

@@ -43,7 +43,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 | Playground | `uv run python main.py dev` y entrar en [agents-playground.livekit.io](https://agents-playground.livekit.io) con el mismo proyecto de LiveKit | Probarlo como lo usaría otra persona, desde el navegador |
 
 - Sin `--log-level info`, la consola muestra los mensajes de depuración de LiveKit, incluido todo lo que se dice en la llamada.
-- LiveKit avisa de que `console` está obsoleto y recomienda `lk agent console`. Por ahora funciona igual.
+- LiveKit avisa de que `console` está obsoleto y recomienda su CLI: `lk agent console main.py` (con `--text` para escribir). Se instala con `winget install LiveKit.LiveKitCLI`. Esa forma no tiene `--log-level` y aún no se ha probado con este agente; mientras tanto, `main.py console` funciona igual.
 - `console --list-devices` muestra los micrófonos y altavoces disponibles.
 - `console --record` guarda la sesión, útil para revisar después un fallo.
 - Usar auriculares: si el micrófono capta la voz del agente, este puede interrumpirse solo.
