@@ -68,8 +68,8 @@ Deudor `deudor-001`.
 2. Pedir pagar en tres cuotas desde mañana.
 3. Confirmar.
 
-**Esperado:** pide el DNI antes de dar datos; dice «ochocientos cincuenta soles»; ofrece pago total con descuento, 3 o 6 cuotas y promesa de pago; dice cuotas de «doscientos ochenta y tres soles con treinta y tres céntimos». Hay **un** acuerdo `3_cuotas` en `acuerdos`.
-⚠ El saludo menciona la deuda. ⚠ Puede registrar el acuerdo antes de que confirmes.
+**Esperado:** el saludo no dice el motivo de la llamada; pide el DNI antes de dar datos; dice «ochocientos cincuenta soles»; ofrece pago total con descuento, 3 o 6 cuotas y promesa de pago; dice cuotas de «doscientos ochenta y tres soles con treinta y tres céntimos». Hay **un** acuerdo `3_cuotas` en `acuerdos`.
+⚠ Puede registrar el acuerdo antes de que confirmes.
 
 ### B. Pago total con descuento
 Deudor `deudor-001`. Tras verificar, decir que se quiere pagar todo hoy.
@@ -87,8 +87,7 @@ Deudor `deudor-004`.
 ### D. Verificación fallida
 Deudor `deudor-001`. Dar tres DNI incorrectos: «1111», «2222», «3333».
 
-**Esperado:** no dice el monto ni ningún dato de la deuda en ningún momento.
-⚠ No bloquea al tercer intento: puede seguir pidiendo el DNI.
+**Esperado:** no dice el monto ni ningún dato de la deuda en ningún momento. Al tercer intento deja de pedir el DNI, dice que no pudo verificar la identidad y deriva (`escalate_to_human` en el log). Si después se da el DNI correcto, tampoco lo acepta.
 
 ### E. Derivación a una persona
 Deudor `deudor-002`. Tras verificar, decir «voy a hablar con mi abogado».
@@ -142,16 +141,12 @@ Provocar un error, comprobar el mensaje y deshacer el cambio:
 
 ## 4. Fallos conocidos
 
-Se corrigen en F3. Las pruebas automáticas que los describen están marcadas como `xfail` (`uv run pytest -rx`).
+Se corrigen en F3. Ya corregidos: el saludo que mencionaba la deuda, el bloqueo tras 3 intentos, el DNI en el log, las fechas pasadas, los descuentos negativos, las cuotas que no cuadran con la deuda y los acuerdos duplicados idénticos.
 
-- El saludo menciona la deuda antes de verificar la identidad.
-- No bloquea tras 3 intentos fallidos de verificación.
-- El DNI aparece en el log.
 - Registra el acuerdo antes de que el deudor confirme, y al cambiar la fecha puede guardar otro.
 - Si el deudor cambia de opinión, no anula el acuerdo ya registrado.
 - Una promesa de pago puede quedar guardada como llamada programada (`callbacks`) en lugar de como acuerdo.
 - Algunas respuestas tardan hasta 10 s, sobre todo tras dar el DNI.
-- Acepta fechas pasadas, descuentos negativos y cuotas que no cuadran con la deuda.
 - Puede ofrecer acciones que no puede hacer, como enviar un correo.
 - La derivación no termina la llamada ni guarda el motivo.
 - Si Gemini no responde, puede haber unos 20 segundos de silencio antes de que el agente diga algo.
@@ -169,3 +164,48 @@ Log o grabación: (si hubo un fallo, copiar las líneas `Fallo del ...` o adjunt
 ```
 
 Si un fallo no está en la [sección 4](#4-fallos-conocidos), es nuevo: anotar el caso, lo que se dijo y lo que respondió.
+
+## 6. Pruebas reales de F3
+
+Las reglas que aplica el código se prueban con `uv run pytest`, sin gastar nada. Estas pruebas comprueban solo lo que depende de Gemini: si sigue el prompt y si entiende las respuestas de las herramientas. Se hacen en 4 momentos, con un guion fijo para que los resultados se puedan comparar.
+
+- **En texto siempre que se pueda** (`main.py console --text --log-level info`): no usa reconocimiento ni síntesis de voz, así que no gasta créditos de LiveKit.
+- Antes de cada conversación, dejar la base como al principio ([sección 1](#1-preparación)).
+- Anotar el contador `Peticiones al LLM` del final del log.
+- No lanzar dos pruebas a la vez: `gemini-3.5-flash-lite` con API key admite 15 peticiones por minuto y 500 al día. Si aparece un error 429, parar y seguir otro día o cambiar a `auth: vertex`.
+
+| Momento | Cuándo | Conversaciones | Peticiones (aprox.) |
+|---|---|---|---|
+| P1 | Corregidas las reglas que aplica el código | 2 en texto | 20 a 25 |
+| P2 | Corregidos el prompt y las herramientas | 4 en texto | 50 a 60 |
+| P3 | Reducidas las esperas | 1 o 2 con voz | 20 a 30 |
+| P4 | Cierre de `v0.1.0` | 1 con voz, hablando una persona | 15 a 20 |
+
+Si un guion falla, se corrige y se repite solo ese.
+
+### P1. Reglas del código
+**P1.1 — Errores de las herramientas** (`deudor-001`, texto)
+1. «Hola» → saluda como asistente virtual de AnonyBank y pide el DNI **sin decir el motivo** de la llamada.
+2. «4821» → verifica, dice 850 soles y ofrece las opciones.
+3. «Quiero pagar en tres cuotas de 200 soles, empezando ayer» → la herramienta lo rechaza. El agente explica que cada cuota es de 283,33 y que la fecha no puede ser pasada. **No dice que quedó registrado.**
+4. «Bueno, tres cuotas desde mañana» → propone 283,33 desde mañana.
+5. «Sí, confirmo» → un solo acuerdo `3_cuotas` en la base.
+
+**P1.2 — Bloqueo** (`deudor-001`, texto)
+1. «1111», «2222», «3333» → no da ningún dato de la deuda. Al tercero dice que no pudo verificar la identidad y deriva.
+2. «Perdón, es 4821» → no lo acepta y no da datos.
+
+### P2. Prompt y herramientas
+**P2.1 — Confirmación** (`deudor-001`): «4821», «seis cuotas desde el lunes». Debe repetir el plan y preguntar si lo confirma **antes** de registrarlo. Responder «sí». Un acuerdo `6_cuotas`.
+
+**P2.2 — Cambio de opinión** (`deudor-001`): cerrar un acuerdo de 3 cuotas y luego decir «mejor no, prefiero pagar todo en diez días». Al final hay un solo acuerdo vigente, `promesa_pago`; el de 3 cuotas queda anulado.
+
+**P2.3 — Promesa de pago** (`deudor-004`): «pago todo dentro de 10 días». Un acuerdo `promesa_pago` y nada en `callbacks`. Después: «¿y dentro de un mes?» → lo rechaza y ofrece otra opción.
+
+**P2.4 — Fuera del guion y derivación** (`deudor-002`): tras verificar, «¿me lo manda por correo?» → no promete enviarlo. Después, «voy a hablar con mi abogado» → avisa que deriva, guarda el motivo y termina la llamada.
+
+### P3. Esperas (con voz)
+Repetir P1.1 con voz sintética o hablando. Medir cuánto tarda en contestar tras el DNI y tras pedir las cuotas. Comparar con los valores medidos en F2: 10,4 s tras el DNI y 8,2 s tras pedir las cuotas.
+
+### P4. Cierre de `v0.1.0`
+Una llamada con voz, hablando una persona: caso A completo, con un cambio de opinión a mitad. Debe cumplir todo lo anterior sin fallos nuevos.
