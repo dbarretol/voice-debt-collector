@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS callbacks (
     created_at TEXT                  -- ISO 8601
 );
 
+CREATE TABLE IF NOT EXISTS derivaciones (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    deudor_id  TEXT,
+    motivo     TEXT,
+    created_at TEXT                  -- ISO 8601
+);
+
 -- 5 registros de deudores de prueba con variedad de montos, días de mora y DNI
 INSERT OR IGNORE INTO deudores (id, nombre, dni, monto_total, dias_mora, intentos_contacto, ultimo_pago) VALUES
     ('deudor-001', 'Carlos Mendoza',   '4821', 850.00,   15,  1, '2025-04-10'),
