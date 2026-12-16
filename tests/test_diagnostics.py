@@ -207,3 +207,22 @@ async def test_check_all_continues_after_a_wrong_selector(config, monkeypatch, c
     assert "providers.stt" in output
     assert "Falta GOOGLE_API_KEY" in output
     assert "LIVEKIT_API_KEY" in output
+
+
+def test_retry_warnings_are_one_line(caplog):
+    from src.diagnostics import shorten_retry_warnings
+
+    shorten_retry_warnings()
+    shorten_retry_warnings()
+    lk_logger = logging.getLogger("livekit.agents")
+    try:
+        raise RuntimeError("503 UNAVAILABLE")
+    except RuntimeError as error:
+        with caplog.at_level(logging.WARNING, logger="livekit.agents"):
+            lk_logger.warning("failed to generate LLM completion; retrying", exc_info=error)
+            lk_logger.warning("otro aviso", exc_info=error)
+    retry, other = caplog.records
+    assert retry.getMessage() == "failed to generate LLM completion; retrying: 503 UNAVAILABLE"
+    assert retry.exc_info is None
+    assert other.exc_info is not None
+    assert len(lk_logger.filters) == 1
