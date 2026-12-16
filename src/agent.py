@@ -1,5 +1,6 @@
 import logging
 from collections.abc import AsyncIterable
+from datetime import datetime
 
 from livekit.agents import Agent, APIError, RunContext, function_tool, llm
 from src.prompt import build_system_prompt
@@ -11,11 +12,27 @@ logger = logging.getLogger("agente-cobranzas")
 # Frases fijas para cuando falla el LLM: no dependen de él.
 CUT_APOLOGY = " Disculpe, se cortó un momento. "
 ASK_TO_REPEAT = "Disculpe, tengo un problema técnico. ¿Me lo puede repetir, por favor?"
-FALLBACK_GREETING = (
-    "Hola, le saluda el asistente virtual de AnonyBank. Para verificar su identidad, "
-    "¿me indica los últimos 4 dígitos de su DNI?"
-)
 MAX_RESUMES = 2
+
+
+def build_greeting(nombre: str | None, now: datetime | None = None) -> str:
+    """Saludo fijo: lo escribe el código, no el LLM.
+
+    Sale al instante, no gasta una petición y no depende de que Gemini responda.
+    No dice el motivo de la llamada: la deuda se menciona solo tras verificar la identidad.
+    """
+    hour = (now or datetime.now()).hour
+    if hour < 12:
+        saludo = "Buenos días"
+    elif hour < 19:
+        saludo = "Buenas tardes"
+    else:
+        saludo = "Buenas noches"
+    destinatario = f", {nombre}" if nombre else ""
+    return (
+        f"{saludo}{destinatario}. Le saluda el asistente virtual de AnonyBank. "
+        "Para verificar su identidad, ¿me indica los últimos 4 dígitos de su DNI?"
+    )
 
 
 class CobranzaAgent(Agent):
@@ -27,21 +44,8 @@ class CobranzaAgent(Agent):
         self.logic = CobranzaToolsLogic(session, config)
 
     async def on_enter(self) -> None:
-        """Saludo inicial generado por el LLM.
-
-        Con generate_reply() el texto llega al TTS a medida que se genera; con
-        session.say() y textos largos había silencios a mitad de frase.
-        El saludo no dice el motivo de la llamada: la deuda solo se menciona
-        después de verificar la identidad.
-        """
-        nombre = self.call_session.deudor_data.get("nombre", "") if self.call_session.deudor_data else "el cliente"
-        self.session.generate_reply(
-            instructions=f"Saluda a {nombre} y preséntate como el asistente virtual de AnonyBank. "
-            "Pídele los últimos 4 dígitos de su DNI para verificar su identidad. "
-            "Todavía no digas por qué llamas: el motivo se explica solo después de "
-            "verificar su identidad. "
-            "Sé profesional y breve: dos oraciones como máximo."
-        )
+        nombre = self.call_session.deudor_data.get("nombre") if self.call_session.deudor_data else None
+        self.session.say(build_greeting(nombre))
 
     async def llm_node(self, chat_ctx, tools, model_settings) -> AsyncIterable:
         """Genera la respuesta y la retoma si el LLM falla a mitad.
@@ -70,9 +74,7 @@ class CobranzaAgent(Agent):
                     return
                 if not partial.strip() or attempt == MAX_RESUMES:
                     logger.warning("El LLM no respondió: se usa una frase fija")
-                    has_user_turn = any(m.role == "user" for m in chat_ctx.messages())
-                    starting = not has_user_turn and not (spoken + partial).strip()
-                    yield FALLBACK_GREETING if starting else f" {ASK_TO_REPEAT}"
+                    yield f" {ASK_TO_REPEAT}"
                     return
 
                 logger.warning("Respuesta del LLM cortada: se retoma la frase")
