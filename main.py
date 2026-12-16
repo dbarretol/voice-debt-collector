@@ -36,6 +36,7 @@ from src.diagnostics import (
 )
 from src.providers.factory import get_providers
 from src.session import CallSession
+from src.session_log import describe_turn, open_session_log
 from src.speech import speak_amounts
 
 # Cargar .env antes de leer cualquier variable de entorno.
@@ -206,6 +207,21 @@ async def entrypoint(ctx: JobContext) -> None:
                 session.escalated = True
                 logger.warning("La sesión fue escalada a humano.")
 
+    @agent_session.on("conversation_item_added")
+    def _turn_added(ev):
+        item = ev.item
+        if getattr(item, "type", None) != "message" or item.role not in ("user", "assistant"):
+            return
+        logger.info(
+            describe_turn(
+                item.role,
+                item.text_content or "",
+                dict(item.metrics or {}),
+                verified=session.identity_verified,
+                dni=(session.deudor_data or {}).get("dni"),
+            )
+        )
+
     @agent_session.on("agent_state_changed")
     def _agent_state(ev):
         logger.info("Agent state: %s → %s", ev.old_state, ev.new_state)
@@ -250,4 +266,7 @@ if __name__ == "__main__":
     root_logger = logging.getLogger()
     for handler in root_logger.handlers[:]:
         root_logger.removeHandler(handler)
+    # Cada prueba en consola deja su propio archivo de log, para revisarla después.
+    if len(sys.argv) > 1 and sys.argv[1] == "console":
+        print(f"Log de esta sesión: {open_session_log()}")
     agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))
