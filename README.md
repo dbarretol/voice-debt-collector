@@ -106,9 +106,11 @@ El agente expone estas herramientas al modelo:
 - `verify_identity`
 - `get_debt_info`
 - `calculate_discount`
-- `register_payment_plan`
+- `propose_payment_plan`: valida el acuerdo y devuelve un resumen, sin registrarlo.
+- `confirm_payment_plan`: lo registra cuando el deudor lo confirma, en un turno posterior.
+- `cancel_payment_plan`: anula el acuerdo de la llamada, para cambiarlo.
 - `schedule_callback`
-- `escalate_to_human`
+- `escalate_to_human`: guarda el motivo en `derivaciones`, se despide con una frase fija y termina la llamada.
 
 ---
 
@@ -122,7 +124,8 @@ El agente expone estas herramientas al modelo:
   - `6_cuotas`
   - `promesa_pago`
 - La `promesa_pago` no puede superar **15 días**.
-- Si el deudor menciona temas legales, el caso se **escala inmediatamente**.
+- Un solo acuerdo por llamada. Se registra solo después de que el deudor responda a la propuesta; para cambiarlo, se anula y se propone otro.
+- Si el deudor menciona temas legales, el caso se **escala inmediatamente**. Después de derivar no se registra nada más.
 
 ---
 
