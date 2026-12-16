@@ -277,10 +277,12 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - `main.py` valida antes de iniciar las variables de LiveKit y las de los proveedores elegidos.
 - Si Gemini corta una respuesta, el agente se disculpa y repite la frase interrumpida. Si no responde, usa una frase fija.
 - Al terminar cada llamada, el log indica cuántas peticiones se hicieron al LLM.
+- El log incluye cada turno de la conversación con sus tiempos. Los números que dice el deudor se ocultan hasta verificar su identidad, y los dígitos del DNI nunca se escriben.
+- `main.py console` guarda además el log de la sesión en `logs/consola-AAAA-MM-DD_HH-MM-SS.log` (no se sube a Git).
+- El saludo es fijo, sin pasar por el LLM: sale al instante y no menciona la deuda.
 - Los montos se envían a la voz escritos con letras (`S/ 850.50` → «ochocientos cincuenta soles con cincuenta céntimos»), porque muchas voces los leen mal en cifras.
 - Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
 - La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
-- El saludo inicial usa streaming con `generate_reply()` para mejorar la experiencia de voz.
 - Las reglas de negocio las aplica el código, no el prompt: tras 3 intentos fallidos se bloquea la verificación; los descuentos van de 0 al máximo configurado; el monto del acuerdo debe cuadrar con la deuda; no se aceptan fechas pasadas, y el mismo acuerdo o la misma llamada no se guardan dos veces.
 
 ---

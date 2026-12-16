@@ -43,6 +43,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 | Playground | `uv run python main.py dev` y entrar en [agents-playground.livekit.io](https://agents-playground.livekit.io) con el mismo proyecto de LiveKit | Probarlo como lo usaría otra persona, desde el navegador |
 
 - Sin `--log-level info`, la consola muestra los mensajes de depuración de LiveKit, incluido todo lo que se dice en la llamada.
+- Cada sesión de consola guarda su log en `logs/consola-AAAA-MM-DD_HH-MM-SS.log`; al arrancar se indica la ruta. Basta con dar el nombre del archivo para revisarla. La carpeta `logs/` no se sube a Git.
 - LiveKit avisa de que `console` está obsoleto y recomienda su CLI: `lk agent console main.py` (con `--text` para escribir). Se instala con `winget install LiveKit.LiveKitCLI`. Esa forma no tiene `--log-level` y aún no se ha probado con este agente; mientras tanto, `main.py console` funciona igual.
 - `console --list-devices` muestra los micrófonos y altavoces disponibles.
 - `console --record` guarda la sesión, útil para revisar después un fallo.
@@ -52,7 +53,8 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 - **Lo que se oye:** montos, fechas y nombres bien dichos y una voz natural.
 - **Lo que entiende:** la consola y la transcripción del Playground muestran el texto reconocido. Comparar con lo dicho.
 - **Tiempo de respuesta:** cuánto tarda en contestar al terminar de hablar.
-- **El log:** las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`.
+- **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
+- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones.
 - **La base de datos**, al terminar:
   ```bash
   uv run python -c "import sqlite3; c=sqlite3.connect('data/deudores.db'); print(*c.execute('select * from acuerdos'), sep='\n'); print(*c.execute('select * from callbacks'), sep='\n')"
@@ -68,7 +70,7 @@ Deudor `deudor-001`.
 2. Pedir pagar en tres cuotas desde mañana.
 3. Confirmar.
 
-**Esperado:** el saludo no dice el motivo de la llamada; pide el DNI antes de dar datos; dice «ochocientos cincuenta soles»; ofrece pago total con descuento, 3 o 6 cuotas y promesa de pago; dice cuotas de «doscientos ochenta y tres soles con treinta y tres céntimos». Hay **un** acuerdo `3_cuotas` en `acuerdos`.
+**Esperado:** el saludo es fijo, sale enseguida y no dice el motivo de la llamada: «Buenas tardes, Carlos Mendoza. Le saluda el asistente virtual de AnonyBank. Para verificar su identidad, ¿me indica los últimos 4 dígitos de su DNI?»; pide el DNI antes de dar datos; dice «ochocientos cincuenta soles»; ofrece pago total con descuento, 3 o 6 cuotas y promesa de pago; dice cuotas de «doscientos ochenta y tres soles con treinta y tres céntimos». Hay **un** acuerdo `3_cuotas` en `acuerdos`.
 ⚠ Puede registrar el acuerdo antes de que confirmes.
 
 ### B. Pago total con descuento
@@ -160,7 +162,7 @@ Caso: A — Acuerdo en cuotas
 Fecha: 2026-12-15        Vía: consola        Voz: livekit (inworld-diego)        Gemini: api_key
 Resultado: bien / con fallos / no funciona
 Qué pasó: dijo «doscientos ochenta y tres soles» sin los céntimos; tardó unos 3 s en contestar.
-Log o grabación: (si hubo un fallo, copiar las líneas `Fallo del ...` o adjuntar la grabación)
+Log: logs/consola-2026-12-15_10-30-00.log (y la grabación, si la hay)
 ```
 
 Si un fallo no está en la [sección 4](#4-fallos-conocidos), es nuevo: anotar el caso, lo que se dijo y lo que respondió.
@@ -171,7 +173,7 @@ Las reglas que aplica el código se prueban con `uv run pytest`, sin gastar nada
 
 - **En texto siempre que se pueda** (`main.py console --text --log-level info`): no usa reconocimiento ni síntesis de voz, así que no gasta créditos de LiveKit.
 - Antes de cada conversación, dejar la base como al principio ([sección 1](#1-preparación)).
-- Anotar el contador `Peticiones al LLM` del final del log.
+- Anotar el contador `Peticiones al LLM` del final del log y el nombre del archivo de log.
 - No lanzar dos pruebas a la vez: `gemini-3.5-flash-lite` con API key admite 15 peticiones por minuto y 500 al día. Si aparece un error 429, parar y seguir otro día o cambiar a `auth: vertex`.
 
 | Momento | Cuándo | Conversaciones | Peticiones (aprox.) |
