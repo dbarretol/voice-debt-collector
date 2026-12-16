@@ -1,12 +1,13 @@
 """El agente dentro de una AgentSession real, en texto y con un LLM simulado."""
 
-from datetime import date, datetime
+import asyncio
+from datetime import date, datetime, timedelta
 
 import pytest
 from livekit.agents import AgentSession
 
 import main
-from src.agent import CobranzaAgent, build_greeting
+from src.agent import ESCALATION_FAREWELL, CobranzaAgent, build_greeting
 from src.prompt import build_system_prompt
 from src.providers.factory import get_providers
 from tests.fake_llm import FakeLLM, Reply
@@ -51,10 +52,20 @@ async def test_agent_exposes_its_tools(session, config):
         "verify_identity",
         "get_debt_info",
         "calculate_discount",
-        "register_payment_plan",
+        "propose_payment_plan",
+        "confirm_payment_plan",
+        "cancel_payment_plan",
         "schedule_callback",
         "escalate_to_human",
     }
+
+
+PLAN = {
+    "tipo_plan": "3_cuotas",
+    "monto_cuota": 283.33,
+    "num_cuotas": 3,
+    "fecha_primer_pago": date.today().isoformat(),
+}
 
 
 async def test_conversation_reaches_a_saved_agreement(session, config, query):
@@ -63,15 +74,9 @@ async def test_conversation_reaches_a_saved_agreement(session, config, query):
         Reply(tool="verify_identity", args={"dni_digits": "4821"}),
         Reply(tool="get_debt_info"),
         Reply(text="Su deuda es de 850 soles."),
-        Reply(
-            tool="register_payment_plan",
-            args={
-                "tipo_plan": "3_cuotas",
-                "monto_cuota": 283.33,
-                "num_cuotas": 3,
-                "fecha_primer_pago": day,
-            },
-        ),
+        Reply(tool="propose_payment_plan", args=PLAN),
+        Reply(text="Serían 3 cuotas de 283,33 soles desde hoy. ¿Lo confirma?"),
+        Reply(tool="confirm_payment_plan"),
         Reply(text="Acuerdo registrado."),
     )
     async with AgentSession(llm=fake, userdata=session) as agent_session:
@@ -83,18 +88,66 @@ async def test_conversation_reaches_a_saved_agreement(session, config, query):
         assert session.identity_verified
 
         result = await agent_session.run(user_input="Acepto 3 cuotas desde hoy")
-        result.expect.contains_function_call(name="register_payment_plan")
+        result.expect.contains_function_call(name="propose_payment_plan")
+        assert query("SELECT * FROM acuerdos") == []
+
+        result = await agent_session.run(user_input="Sí, lo confirmo")
+        result.expect.contains_function_call(name="confirm_payment_plan")
 
     assert query("SELECT tipo_plan, num_cuotas, fecha_primer_pago FROM acuerdos") == [
         ("3_cuotas", 3, day)
     ]
 
 
-def test_prompt_includes_current_date_in_iso(session):
-    prompt = build_system_prompt(session)
+async def test_agreement_is_not_saved_without_the_debtor_answer(session, config, query):
+    session.identity_verified = True
+    fake = FakeLLM(
+        Reply(tool="propose_payment_plan", args=PLAN),
+        Reply(tool="confirm_payment_plan"),
+        Reply(text="¿Confirma el acuerdo?"),
+    )
+    async with AgentSession(llm=fake, userdata=session) as agent_session:
+        await start(agent_session, CobranzaAgent(session, config))
+        result = await agent_session.run(user_input="Quiero 3 cuotas desde hoy")
+        result.expect.contains_function_call_output(is_error=False)
+    assert query("SELECT * FROM acuerdos") == []
+    assert session.pending_plan is not None
+
+
+async def test_escalation_says_goodbye_and_ends_the_call(session, config, query):
+    fake = FakeLLM(Reply(tool="escalate_to_human", args={"motivo": "Menciona a su abogado"}))
+    closed = []
+    async with AgentSession(llm=fake, userdata=session) as agent_session:
+        agent_session.on("close", closed.append)
+        await start(agent_session, CobranzaAgent(session, config))
+        await agent_session.run(user_input="Voy a hablar con mi abogado")
+        if agent_session.current_speech:
+            await agent_session.current_speech.wait_for_playout()
+        said = [m.text_content for m in agent_session.history.messages() if m.role == "assistant"]
+        for _ in range(50):
+            if closed:
+                break
+            await asyncio.sleep(0.01)
+
+    assert said[-1] == ESCALATION_FAREWELL
+    assert len(fake.requests) == 1
+    assert closed
+    assert query("SELECT motivo FROM derivaciones") == [("Menciona a su abogado",)]
+
+
+def test_prompt_includes_current_date_in_iso(session, config):
+    prompt = build_system_prompt(session, config["business"])
     assert date.today().isoformat() in prompt
     for english in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"):
         assert english not in prompt
+
+
+def test_prompt_gives_the_promise_limit_from_config(session, config):
+    config["business"]["promise_max_days"] = 10
+    prompt = build_system_prompt(session, config["business"])
+    assert "como máximo en 10 días" in prompt
+    assert (date.today() + timedelta(days=10)).isoformat() in prompt
+    assert "Nunca elijas tú la fecha" in prompt
 
 
 @pytest.mark.parametrize(

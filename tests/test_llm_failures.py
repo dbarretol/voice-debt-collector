@@ -49,16 +49,18 @@ async def test_no_answer_uses_a_fixed_sentence(session, config):
 
 async def test_cut_after_a_tool_call_does_not_repeat_it(session, config, query):
     session.identity_verified = True
-    plan = {
+    # Propuesta del turno anterior: el «Hola» de este turno es la respuesta del deudor.
+    session.pending_plan = {
         "tipo_plan": "3_cuotas",
         "monto_cuota": 283.33,
         "num_cuotas": 3,
         "fecha_primer_pago": date.today().isoformat(),
+        "turn": 0,
     }
     fake, said = await talk(
         session,
         config,
-        Reply(tool="register_payment_plan", args=plan, error=failure()),
+        Reply(tool="confirm_payment_plan", error=failure()),
         Reply(text="Acuerdo registrado."),
     )
     assert query("SELECT COUNT(*) FROM acuerdos") == [(1,)]
