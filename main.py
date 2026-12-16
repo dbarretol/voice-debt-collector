@@ -27,7 +27,13 @@ from livekit.agents import (
 from livekit.plugins import noise_cancellation, silero
 
 from src.agent import CobranzaAgent
-from src.diagnostics import LLMMonitor, log_errors, missing_env, missing_env_problem
+from src.diagnostics import (
+    LLMMonitor,
+    log_errors,
+    missing_env,
+    missing_env_problem,
+    shorten_retry_warnings,
+)
 from src.providers.factory import get_providers
 from src.session import CallSession
 from src.speech import speak_amounts
@@ -109,6 +115,8 @@ async def entrypoint(ctx: JobContext) -> None:
     # Seguridad: Conectar inmediatamente para asegurar el job ante el orquestador
     # y evitar el timeout de 10s si la resolución ADC o DB es lenta.
     await ctx.connect()
+    # Aquí y no al arrancar: en modo dev cada llamada corre en otro proceso.
+    shorten_retry_warnings()
     logger.info("Iniciando entrypoint para sala: %s", ctx.room.name)
 
     config = load_config()
