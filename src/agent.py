@@ -13,6 +13,11 @@ logger = logging.getLogger("agente-cobranzas")
 CUT_APOLOGY = " Disculpe, se cortó un momento. "
 ASK_TO_REPEAT = "Disculpe, tengo un problema técnico. ¿Me lo puede repetir, por favor?"
 MAX_RESUMES = 2
+# Despedida al derivar. No menciona la deuda: también se usa si no se verificó la identidad.
+ESCALATION_FAREWELL = (
+    "Voy a derivar su caso a un asesor de AnonyBank, que se comunicará con usted. "
+    "Gracias por su tiempo. Hasta luego."
+)
 
 
 def build_greeting(nombre: str | None, now: datetime | None = None) -> str:
@@ -38,7 +43,7 @@ def build_greeting(nombre: str | None, now: datetime | None = None) -> str:
 class CobranzaAgent(Agent):
     def __init__(self, session: CallSession, config: dict):
         # Instructions directas para compatibilidad con el framework
-        super().__init__(instructions=build_system_prompt(session))
+        super().__init__(instructions=build_system_prompt(session, config["business"]))
         self.call_session = session
         self.config = config
         self.logic = CobranzaToolsLogic(session, config)
@@ -104,8 +109,12 @@ class CobranzaAgent(Agent):
         """Calcula el monto final aplicando un descuento permitido sobre la deuda actual."""
         return await self.logic.calculate_discount_logic(porcentaje_descuento)
 
+    def _user_turns(self) -> int:
+        """Mensajes del deudor hasta ahora, incluido el del turno en curso."""
+        return sum(1 for message in self.chat_ctx.messages() if message.role == "user")
+
     @function_tool()
-    async def register_payment_plan(
+    async def propose_payment_plan(
         self,
         context: RunContext,
         tipo_plan: str,
@@ -113,17 +122,49 @@ class CobranzaAgent(Agent):
         num_cuotas: int,
         fecha_primer_pago: str,
     ):
-        """Registra un acuerdo de pago confirmado por el deudor."""
-        return await self.logic.register_payment_plan_logic(
-            tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago
+        """Propone un acuerdo de pago y devuelve un resumen para leérselo al deudor. No lo registra.
+
+        Args:
+            tipo_plan: pago_total, 3_cuotas, 6_cuotas o promesa_pago.
+            monto_cuota: Monto de cada cuota en soles; en pago_total y promesa_pago, el monto completo.
+            num_cuotas: 1 en pago_total y promesa_pago; 3 o 6 en las cuotas.
+            fecha_primer_pago: Fecha que eligió el deudor, en formato YYYY-MM-DD.
+        """
+        return await self.logic.propose_payment_plan_logic(
+            tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago, self._user_turns()
         )
 
     @function_tool()
+    async def confirm_payment_plan(self, context: RunContext):
+        """Registra el acuerdo propuesto. Úsala solo cuando el deudor confirmó el resumen."""
+        return await self.logic.confirm_payment_plan_logic(self._user_turns())
+
+    @function_tool()
+    async def cancel_payment_plan(self, context: RunContext):
+        """Anula el acuerdo de esta llamada, propuesto o registrado, cuando el deudor cambia de opinión."""
+        return await self.logic.cancel_payment_plan_logic()
+
+    @function_tool()
     async def schedule_callback(self, context: RunContext, fecha: str, motivo: str):
-        """Programa una devolución de llamada para el deudor actual."""
+        """Programa una llamada para otro día, cuando el deudor la pide para decidir. No sirve para promesas de pago.
+
+        Args:
+            fecha: Fecha de la llamada, en formato YYYY-MM-DD.
+            motivo: Por qué el deudor pide que lo llamen.
+        """
         return await self.logic.schedule_callback_logic(fecha, motivo)
 
     @function_tool()
     async def escalate_to_human(self, context: RunContext, motivo: str):
-        """Escala la llamada a un agente humano."""
-        return await self.logic.escalate_to_human_logic(motivo)
+        """Deriva la llamada a un asesor humano y la termina.
+
+        Args:
+            motivo: Por qué se deriva, en una frase.
+        """
+        result = await self.logic.escalate_to_human_logic(motivo)
+        if result.get("duplicate"):
+            return None
+        # Despedida fija y fin de la llamada. Sin resultado, el LLM no responde.
+        farewell = self.session.say(ESCALATION_FAREWELL, allow_interruptions=False)
+        farewell.add_done_callback(lambda _: self.session.shutdown())
+        return None

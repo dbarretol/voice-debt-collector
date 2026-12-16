@@ -3,11 +3,39 @@ import logging
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
 
+from src.dates import format_date
+
 logger = logging.getLogger("agente-cobranzas")
 
 MAX_IDENTITY_ATTEMPTS = 3
 # Margen por el redondeo a céntimos: 850 / 3 = 283.33, y 3 x 283.33 = 849.99.
 AMOUNT_TOLERANCE = 0.01
+
+
+DERIVACIONES_TABLE = """CREATE TABLE IF NOT EXISTS derivaciones (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    deudor_id  TEXT,
+    motivo     TEXT,
+    created_at TEXT
+)"""
+
+PLAN_NAMES = {
+    "pago_total": "pago total",
+    "3_cuotas": "3 cuotas",
+    "6_cuotas": "6 cuotas",
+    "promesa_pago": "promesa de pago",
+}
+
+
+def describe_plan(tipo_plan: str, monto_cuota: float, num_cuotas: int, fecha_primer_pago: str) -> str:
+    """Resumen del acuerdo para leérselo al deudor antes de que lo confirme."""
+    fecha = format_date(date.fromisoformat(fecha_primer_pago))
+    if num_cuotas > 1:
+        return (
+            f"{PLAN_NAMES[tipo_plan]} de {monto_cuota:.2f} soles cada una; "
+            f"la primera, el {fecha}"
+        )
+    return f"{PLAN_NAMES[tipo_plan]} de {monto_cuota:.2f} soles, el {fecha}"
 
 
 def _now_iso() -> str:
@@ -120,47 +148,118 @@ class CobranzaToolsLogic:
             "monto_final": round(monto_final, 2),
         }
 
-    async def register_payment_plan_logic(self, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago):
+    def _closed_error(self) -> dict | None:
+        """Error para las herramientas de negociación, o None si se puede negociar."""
         if not self.session.identity_verified:
             return {"status": "error", "error": "Identidad no verificada."}
+        if self.session.escalated:
+            return {
+                "status": "error",
+                "error": "La llamada ya se derivó a un asesor humano: no se registra nada más.",
+            }
+        return None
 
+    def _validate_plan(self, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago) -> str | None:
+        """Comprueba el plan, el monto y la fecha. Devuelve el error o None."""
         if tipo_plan not in self.valid_plans:
-            return {"status": "error", "error": f"Plan inválido. Planes válidos: {', '.join(self.valid_plans)}"}
+            return f"Plan inválido. Planes válidos: {', '.join(self.valid_plans)}"
 
         if monto_cuota <= 0:
-            return {"status": "error", "error": "El monto_cuota debe ser mayor a cero."}
+            return "El monto_cuota debe ser mayor a cero."
 
-        if tipo_plan == "pago_total" and num_cuotas != 1:
-            return {"status": "error", "error": "pago_total debe registrarse con 1 cuota."}
-        if tipo_plan == "3_cuotas" and num_cuotas != 3:
-            return {"status": "error", "error": "3_cuotas debe registrarse con 3 cuotas."}
-        if tipo_plan == "6_cuotas" and num_cuotas != 6:
-            return {"status": "error", "error": "6_cuotas debe registrarse con 6 cuotas."}
-        if tipo_plan == "promesa_pago" and num_cuotas != 1:
-            return {"status": "error", "error": "promesa_pago debe registrarse con 1 cuota."}
+        expected_installments = {"pago_total": 1, "3_cuotas": 3, "6_cuotas": 6, "promesa_pago": 1}
+        if num_cuotas != expected_installments[tipo_plan]:
+            cuotas = expected_installments[tipo_plan]
+            return f"{tipo_plan} debe registrarse con {cuotas} cuota{'s' if cuotas > 1 else ''}."
 
         amount_error = self._check_amount(tipo_plan, monto_cuota, num_cuotas)
         if amount_error:
-            return {"status": "error", "error": amount_error}
+            return amount_error
 
         try:
             fecha_dt = date.fromisoformat(fecha_primer_pago)
         except ValueError:
-            return {"status": "error", "error": "fecha_primer_pago debe tener formato YYYY-MM-DD"}
+            return "fecha_primer_pago debe tener formato YYYY-MM-DD"
 
         if fecha_dt < date.today():
-            return {
-                "status": "error",
-                "error": f"La fecha del primer pago no puede ser anterior a hoy ({date.today().isoformat()}).",
-            }
+            return f"La fecha del primer pago no puede ser anterior a hoy ({date.today().isoformat()})."
 
         if tipo_plan == "promesa_pago":
             max_fecha = date.today() + timedelta(days=self.promise_max_days)
             if fecha_dt > max_fecha:
-                return {
-                    "status": "error",
-                    "error": f"La promesa de pago no puede superar {self.promise_max_days} días."
-                }
+                return (
+                    f"La promesa de pago no puede superar {self.promise_max_days} días: "
+                    f"la fecha más lejana es {max_fecha.isoformat()}."
+                )
+        return None
+
+    async def propose_payment_plan_logic(
+        self, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago, user_turn: int
+    ) -> dict:
+        """Valida el acuerdo y lo deja pendiente: no guarda nada hasta que el deudor confirme.
+
+        `user_turn` es el número de mensajes del deudor hasta ahora. La confirmación
+        solo vale en un turno posterior, después de que el deudor oiga el resumen.
+        """
+        error = self._closed_error()
+        if error:
+            return error
+
+        if self.session.agreement_id is not None:
+            return {
+                "status": "error",
+                "error": "Ya hay un acuerdo registrado en esta llamada. Si el deudor quiere "
+                "cambiarlo, anúlalo antes con cancel_payment_plan.",
+            }
+
+        plan_error = self._validate_plan(tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago)
+        if plan_error:
+            return {"status": "error", "error": plan_error}
+
+        self.session.pending_plan = {
+            "tipo_plan": tipo_plan,
+            "monto_cuota": monto_cuota,
+            "num_cuotas": num_cuotas,
+            "fecha_primer_pago": fecha_primer_pago,
+            "turn": user_turn,
+        }
+        return {
+            "status": "ok",
+            "pendiente_de_confirmacion": True,
+            "resumen": describe_plan(tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago),
+            "siguiente_paso": "Lee el resumen al deudor y pregúntale si lo confirma. Todavía "
+            "no está registrado. Si confirma, invoca confirm_payment_plan.",
+        }
+
+    async def confirm_payment_plan_logic(self, user_turn: int) -> dict:
+        """Registra el acuerdo pendiente, si el deudor ya pudo responder a la propuesta."""
+        error = self._closed_error()
+        if error:
+            return error
+
+        plan = self.session.pending_plan
+        if plan is None:
+            return {
+                "status": "error",
+                "error": "No hay ningún acuerdo propuesto. Propónlo antes con propose_payment_plan.",
+            }
+        if user_turn <= plan["turn"]:
+            return {
+                "status": "error",
+                "error": "El deudor todavía no respondió a la propuesta. Léele el resumen y "
+                "espera a que lo confirme.",
+            }
+
+        tipo_plan = plan["tipo_plan"]
+        monto_cuota = plan["monto_cuota"]
+        num_cuotas = plan["num_cuotas"]
+        fecha_primer_pago = plan["fecha_primer_pago"]
+
+        # La fecha pudo quedar en el pasado si la llamada cruzó la medianoche.
+        plan_error = self._validate_plan(tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago)
+        if plan_error:
+            self.session.pending_plan = None
+            return {"status": "error", "error": plan_error}
 
         def _check_duplicate():
             conn = sqlite3.connect(self.db_path)
@@ -178,8 +277,10 @@ class CobranzaToolsLogic:
                 conn.close()
 
         duplicate = await asyncio.to_thread(_check_duplicate)
+        self.session.pending_plan = None
         if duplicate:
-            logger.info("register_payment_plan: Duplicado detectado (id=%s), omitiendo inserción.", duplicate[0])
+            logger.info("confirm_payment_plan: Duplicado detectado (id=%s), omitiendo inserción.", duplicate[0])
+            self.session.agreement_id = duplicate[0]
             return {"status": "ok", "acuerdo_id": duplicate[0], "duplicate": True}
 
         def _insert():
@@ -197,7 +298,39 @@ class CobranzaToolsLogic:
                 conn.close()
 
         acuerdo_id = await asyncio.to_thread(_insert)
+        self.session.agreement_id = acuerdo_id
         return {"status": "ok", "acuerdo_id": acuerdo_id}
+
+    async def cancel_payment_plan_logic(self) -> dict:
+        """Anula el acuerdo de esta llamada, propuesto o registrado, para proponer otro."""
+        error = self._closed_error()
+        if error:
+            return error
+
+        if self.session.agreement_id is None:
+            if self.session.pending_plan is None:
+                return {"status": "error", "error": "No hay ningún acuerdo que anular en esta llamada."}
+            self.session.pending_plan = None
+            return {"status": "ok", "anulado": "propuesta"}
+
+        acuerdo_id = self.session.agreement_id
+
+        def _delete():
+            conn = sqlite3.connect(self.db_path)
+            try:
+                conn.execute(
+                    "DELETE FROM acuerdos WHERE id = ? AND deudor_id = ?",
+                    (acuerdo_id, self.session.deudor_id),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+        await asyncio.to_thread(_delete)
+        self.session.agreement_id = None
+        self.session.pending_plan = None
+        logger.info("cancel_payment_plan: acuerdo %s anulado", acuerdo_id)
+        return {"status": "ok", "anulado": "acuerdo", "acuerdo_id": acuerdo_id}
 
     def _check_amount(self, tipo_plan: str, monto_cuota: float, num_cuotas: int) -> str | None:
         """Comprueba que el monto cuadre con la deuda. Devuelve el error o None.
@@ -229,6 +362,12 @@ class CobranzaToolsLogic:
         )
 
     async def schedule_callback_logic(self, fecha: str, motivo: str) -> dict:
+        if self.session.escalated:
+            return {
+                "status": "error",
+                "error": "La llamada ya se derivó a un asesor humano: no se programa nada más.",
+            }
+
         # El LLM a veces envía fechas en lenguaje natural ("el lunes"): exigir ISO 8601.
         try:
             fecha_dt = datetime.fromisoformat(fecha)
@@ -280,5 +419,30 @@ class CobranzaToolsLogic:
         return {"status": "ok", "callback_id": callback_id}
 
     async def escalate_to_human_logic(self, motivo: str) -> dict:
+        """Deriva la llamada a un asesor humano y guarda el motivo.
+
+        Es una derivación simulada: no transfiere la llamada. La segunda vez no
+        guarda otra fila.
+        """
+        if self.session.escalated:
+            return {"status": "ok", "escalado": True, "motivo": motivo, "duplicate": True}
+
+        def _insert():
+            conn = sqlite3.connect(self.db_path)
+            try:
+                # La base de quien ya la creó con un seed.sql anterior no tiene esta tabla.
+                conn.execute(DERIVACIONES_TABLE)
+                cursor = conn.execute(
+                    "INSERT INTO derivaciones (deudor_id, motivo, created_at) VALUES (?, ?, ?)",
+                    (self.session.deudor_id, motivo, _now_iso()),
+                )
+                conn.commit()
+                return cursor.lastrowid
+            finally:
+                conn.close()
+
+        derivacion_id = await asyncio.to_thread(_insert)
         self.session.escalated = True
-        return {"status": "ok", "escalado": True, "motivo": motivo}
+        self.session.pending_plan = None
+        logger.warning("Llamada derivada a un asesor humano (derivacion_id=%s)", derivacion_id)
+        return {"status": "ok", "escalado": True, "motivo": motivo, "derivacion_id": derivacion_id}
