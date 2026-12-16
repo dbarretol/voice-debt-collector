@@ -119,6 +119,7 @@ async def test_monitor_counts_requests_and_explains_errors(session, config, capl
             if agent_session.current_speech:
                 await agent_session.current_speech.wait_for_playout()
             await agent_session.generate_reply(user_input="Hola")
+            await agent_session.generate_reply(user_input="¿Me oye?")
     assert (monitor.answered, monitor.failed) == (1, 1)
     assert "no está disponible en la ubicación global" in caplog.text
 

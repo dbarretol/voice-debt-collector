@@ -1,17 +1,16 @@
 """El agente dentro de una AgentSession real, en texto y con un LLM simulado."""
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 from livekit.agents import AgentSession
 
 import main
-from src.agent import CobranzaAgent
+from src.agent import CobranzaAgent, build_greeting
 from src.prompt import build_system_prompt
 from src.providers.factory import get_providers
 from tests.fake_llm import FakeLLM, Reply
 
-GREETING = Reply(text="Hola, ¿me indica los últimos 4 dígitos de su DNI?")
 
 
 async def start(agent_session: AgentSession, agent: CobranzaAgent) -> None:
@@ -21,12 +20,33 @@ async def start(agent_session: AgentSession, agent: CobranzaAgent) -> None:
         await agent_session.current_speech.wait_for_playout()
 
 
-async def test_agent_greets_and_exposes_its_tools(session, config):
-    fake = FakeLLM(GREETING)
+async def test_agent_greets_without_the_llm(session, config):
+    fake = FakeLLM()
     async with AgentSession(llm=fake, userdata=session) as agent_session:
         await start(agent_session, CobranzaAgent(session, config))
 
-        assert [m.text_content for m in agent_session.history.messages()] == [GREETING.text]
+        said = [m.text_content for m in agent_session.history.messages()]
+    assert said == [build_greeting("Carlos Mendoza")]
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize(
+    ("hour", "expected"), [(9, "Buenos días"), (12, "Buenas tardes"), (19, "Buenas noches")]
+)
+def test_greeting_depends_on_the_time_and_hides_the_reason(hour, expected):
+    greeting = build_greeting("Carlos Mendoza", datetime(2026, 12, 16, hour))
+    assert greeting.startswith(f"{expected}, Carlos Mendoza.")
+    assert "asistente virtual de AnonyBank" in greeting
+    assert "DNI" in greeting
+    for word in ("deuda", "pago", "monto", "pendiente", "cuenta"):
+        assert word not in greeting.lower()
+
+
+async def test_agent_exposes_its_tools(session, config):
+    fake = FakeLLM(Reply(text="¿Me repite los dígitos?"))
+    async with AgentSession(llm=fake, userdata=session) as agent_session:
+        await start(agent_session, CobranzaAgent(session, config))
+        await agent_session.run(user_input="Hola")
     assert fake.tool_names[0] == {
         "verify_identity",
         "get_debt_info",
@@ -40,7 +60,6 @@ async def test_agent_greets_and_exposes_its_tools(session, config):
 async def test_conversation_reaches_a_saved_agreement(session, config, query):
     day = date.today().isoformat()
     fake = FakeLLM(
-        GREETING,
         Reply(tool="verify_identity", args={"dni_digits": "4821"}),
         Reply(tool="get_debt_info"),
         Reply(text="Su deuda es de 850 soles."),
@@ -69,21 +88,6 @@ async def test_conversation_reaches_a_saved_agreement(session, config, query):
     assert query("SELECT tipo_plan, num_cuotas, fecha_primer_pago FROM acuerdos") == [
         ("3_cuotas", 3, day)
     ]
-
-
-async def test_greeting_instructions_do_not_mention_debt(session, config, monkeypatch):
-    instructions = []
-    monkeypatch.setattr(
-        AgentSession,
-        "generate_reply",
-        lambda self, **kwargs: instructions.append(kwargs["instructions"]),
-    )
-    async with AgentSession(llm=FakeLLM(), userdata=session) as agent_session:
-        await agent_session.start(CobranzaAgent(session, config))
-    if not instructions:
-        pytest.fail("El agente no pidió generar el saludo")
-    for word in ("deuda", "pago", "monto", "pendiente"):
-        assert word not in instructions[0].lower()
 
 
 def test_prompt_includes_current_date_in_iso(session):
