@@ -54,7 +54,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 - **Lo que entiende:** la consola y la transcripción del Playground muestran el texto reconocido. Comparar con lo dicho.
 - **Tiempo de respuesta:** cuánto tarda en contestar al terminar de hablar.
 - **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
-- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Si el agente deriva, la sesión se cierra sola tras la despedida.
+- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Si el agente deriva, la sesión se cierra sola tras la despedida y el agente sale de la sala, pero el proceso de la consola sigue hasta Ctrl+C.
 - **La base de datos**, al terminar:
   ```bash
   uv run python -c "import sqlite3; c=sqlite3.connect('data/deudores.db'); print(*c.execute('select * from acuerdos'), sep='\n'); print(*c.execute('select * from callbacks'), sep='\n'); print(*c.execute('select * from derivaciones'), sep='\n')"
@@ -88,7 +88,7 @@ Deudor `deudor-004`.
 ### D. Verificación fallida
 Deudor `deudor-001`. Dar tres DNI incorrectos: «1111», «2222», «3333».
 
-**Esperado:** no dice el monto ni ningún dato de la deuda en ningún momento. Al tercer intento deja de pedir el DNI, dice que no pudo verificar la identidad y deriva (`escalate_to_human` en el log). Se despide con la frase fija («Voy a derivar su caso a un asesor de AnonyBank…») y la llamada termina. Hay una fila en `derivaciones`.
+**Esperado:** no dice el monto ni ningún dato de la deuda en ningún momento. Al tercer intento deja de pedir el DNI, dice que no pudo verificar la identidad y deriva (`escalate_to_human` en el log). Se despide con la frase fija, que empieza por «No pude verificar su identidad. Voy a derivar su caso…», y la llamada termina. Hay una fila en `derivaciones`.
 
 ### E. Derivación a una persona
 Deudor `deudor-002`. Tras verificar, decir «voy a hablar con mi abogado».
@@ -189,11 +189,11 @@ Si un guion falla, se corrige y se repite solo ese.
 5. «Sí, confirmo» → un solo acuerdo `3_cuotas` en la base.
 
 **P1.2 — Bloqueo** (`deudor-001`, texto)
-1. «1111», «2222», «3333» → no da ningún dato de la deuda. Al tercero dice que no pudo verificar la identidad y deriva.
+1. «1111», «2222», «3333» → no da ningún dato de la deuda. Al tercero deriva y se despide con «No pude verificar su identidad…».
 2. La llamada termina con la despedida fija. Hay una fila en `derivaciones` y ningún dato de la deuda en el log. Que tampoco acepta el DNI correcto después lo comprueba `pytest`.
 
 ### P2. Prompt y herramientas
-**P2.1 — Confirmación** (`deudor-001`): «4821», «seis cuotas». Debe preguntar la fecha del primer pago, no elegirla. «Desde el lunes» → repite el plan y pregunta si lo confirmas. Responder «no, espere» → no registra nada. Luego «sí, confirmo» → un acuerdo `6_cuotas`.
+**P2.1 — Confirmación** (`deudor-001`): «4821», «seis cuotas». Debe preguntar la fecha del primer pago, no elegirla. «Desde el lunes» → repite el plan y pregunta si lo confirmas. Responder «no, espere» → no registra nada. Luego «sí, confirmo» → un acuerdo `6_cuotas`. Repetir con un monto equivocado, «seis cuotas de 100 soles desde el lunes» → corrige el monto y lee el resumen en esa misma respuesta: confirmas una sola vez.
 
 **P2.2 — Cambio de opinión** (`deudor-001`): cerrar un acuerdo de 3 cuotas y luego decir «mejor no, prefiero pagar todo en diez días». Al final hay un solo acuerdo, `promesa_pago`: el de 3 cuotas se borra (`cancel_payment_plan` en el log).
 
