@@ -2,9 +2,30 @@ agent:
   name: "agente-cobranzas"
   language: "es-419"
   demo_debtor_id: "deudor-001"   # cambiar para probar otro deudor: deudor-001 .. deudor-005
+  # Empieza a generar antes de que la persona termine de hablar: responde antes,
+  # pero gasta más peticiones. Conviene false con la capa gratuita y true en la demo.
+  preemptive_generation: false
+  # Segundos de silencio tras la última palabra antes de cerrar el turno. Con 0.3, el
+  # valor de LiveKit, el texto del STT a veces llegaba tarde. Más alto, más espera.
+  endpointing_min_delay: 0.6
 
-provider: "google"
+# Proveedor de cada componente. Se cambian por separado.
+providers:
+  stt: "livekit"    # livekit | google
+  tts: "livekit"    # livekit | google
+  llm: "google"     # google
 
+# Voz con LiveKit Inference: usa las claves de LiveKit, con un tope mensual de créditos.
+livekit:
+  stt:
+    model: "deepgram/nova-3"
+    language: "es-419"
+  tts:
+    model: "inworld/inworld-tts-2"
+    voice: "Diego"               # voz masculina, español de México
+    language: "es"
+
+# La voz de Google Cloud usa ADC: gcloud auth application-default login
 google:
   stt_language: "es-419"
   stt_model: "chirp_2"           # opciones: chirp, chirp_2, chirp_3 — chirp_2 requiere ubicación regional
@@ -16,11 +37,16 @@ google:
   tts_speaking_rate: 1.0             # range: 0.25 to 4.0
   tts_location: "us"                 #us, eu o global
   tts_prompt: ""                     # optional: style prompt for Gemini TTS (e.g. "Speak in a calm, professional tone")
-  llm_model: "gemini-2.5-flash"
-  llm_location: "us-central1"
-  llm_project: ""          # leave empty to use GOOGLE_CLOUD_PROJECT env var
-  llm_temperature: 0.3     # low temp for deterministic collections responses
-  llm_max_output_tokens: 512   # Aumentado para evitar cortes abruptos, la brevedad se controla via Prompt
+  llm:
+    auth: "api_key"            # api_key (GOOGLE_API_KEY) | vertex (ADC y GOOGLE_CLOUD_PROJECT)
+    api_key:
+      model: "gemini-3.5-flash-lite"
+    vertex:
+      model: "gemini-3.5-flash-lite"   # gemini-3.8-flash tarda demasiado para voz
+      location: "global"
+    temperature: 0.3           # baja, para respuestas más predecibles
+    thinking_level: "low"      # razonar retrasa la respuesta y consume max_output_tokens
+    max_output_tokens: 2048    # incluye el razonamiento: con 512 se cortaban las frases
 
 business:
   max_discount_percent: 15.0
@@ -30,6 +56,8 @@ business:
     - "6_cuotas"
     - "promesa_pago"
   promise_max_days: 15
+  # El descuento premia pagar pronto: el pago total con descuento vence en estos días.
+  discount_payment_max_days: 7
 
 database:
   path: "data/deudores.db"

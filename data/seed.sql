@@ -1,6 +1,5 @@
 -- Schema y datos de prueba para el agente de cobranzas
--- Ejecutar en PowerShell:
--- Get-Content data\seed.sql | uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()"
+-- Para crear la base: uv run python scripts/reset_db.py
 
 CREATE TABLE IF NOT EXISTS deudores (
     id                TEXT PRIMARY KEY,
@@ -26,6 +25,13 @@ CREATE TABLE IF NOT EXISTS callbacks (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     deudor_id  TEXT,
     fecha      TEXT,                 -- ISO 8601
+    motivo     TEXT,
+    created_at TEXT                  -- ISO 8601
+);
+
+CREATE TABLE IF NOT EXISTS derivaciones (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    deudor_id  TEXT,
     motivo     TEXT,
     created_at TEXT                  -- ISO 8601
 );

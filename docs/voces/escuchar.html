@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voces para el agente de cobranzas</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+section { border-top: 1px solid #ddd; padding: .5rem 0 1rem; }
+h2 { font-size: 1.1rem; margin: .6rem 0 0; }
+.desc { color: #555; margin: 0 0 .4rem; }
+audio { width: 100%; }
+pre { background: #f4f4f4; padding: .6rem; overflow-x: auto; }
+</style>
+<h1>Voces para el agente de cobranzas</h1>
+<p>Todas dicen las mismas frases: primero una conversación y después montos y fechas.
+Para usar una, cambia en <code>src/config.yaml</code> los valores de su configuración,
+dentro de las secciones que ya existen. Para comprobarla, ejecuta <code>uv run python -m src.diagnostics</code>.</p>
+<p>Las voces de <code>livekit</code> usan los créditos de LiveKit Inference. Las de
+<code>google</code> necesitan una sesión de Google Cloud.</p>
+<section><h2>inworld-diego</h2><p class=desc>Hombre, español de México. La voz por defecto.</p><p>Conversacion<br><audio controls preload="none" src="inworld-diego-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="inworld-diego-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: livekit
+livekit:
+  tts:
+    model: inworld/inworld-tts-2
+    voice: Diego
+    language: es</pre></details></section><section><h2>cartesia-daniela</h2><p class=desc>Mujer, español de México.</p><p>Conversacion<br><audio controls preload="none" src="cartesia-daniela-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="cartesia-daniela-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: livekit
+livekit:
+  tts:
+    model: cartesia/sonic-3.5
+    voice: 5c5ad5e7-1020-476b-8b91-fdcbe9cc313c
+    language: es</pre></details></section><section><h2>deepgram-aquila</h2><p class=desc>Hombre, español latino neutro.</p><p>Conversacion<br><audio controls preload="none" src="deepgram-aquila-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="deepgram-aquila-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: livekit
+livekit:
+  tts:
+    model: deepgram/aura-2
+    voice: aquila
+    language: es</pre></details></section><section><h2>deepgram-selena</h2><p class=desc>Mujer, español latino neutro.</p><p>Conversacion<br><audio controls preload="none" src="deepgram-selena-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="deepgram-selena-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: livekit
+livekit:
+  tts:
+    model: deepgram/aura-2
+    voice: selena
+    language: es</pre></details></section><section><h2>deepgram-javier</h2><p class=desc>Hombre, español de México.</p><p>Conversacion<br><audio controls preload="none" src="deepgram-javier-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="deepgram-javier-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: livekit
+livekit:
+  tts:
+    model: deepgram/aura-2
+    voice: javier
+    language: es</pre></details></section><section><h2>deepgram-celeste</h2><p class=desc>Mujer, español de Colombia. En las pruebas, algunas palabras se entendieron mal.</p><p>Conversacion<br><audio controls preload="none" src="deepgram-celeste-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="deepgram-celeste-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: livekit
+livekit:
+  tts:
+    model: deepgram/aura-2
+    voice: celeste
+    language: es</pre></details></section><section><h2>google-charon</h2><p class=desc>Hombre. La voz de Google por defecto.</p><p>Conversacion<br><audio controls preload="none" src="google-charon-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="google-charon-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: google
+google:
+  tts_language: es-US
+  tts_voice_name: es-US-Chirp3-HD-Charon
+  tts_model_name: chirp_3
+  tts_location: us</pre></details></section><section><h2>google-orus</h2><p class=desc>Hombre.</p><p>Conversacion<br><audio controls preload="none" src="google-orus-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="google-orus-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: google
+google:
+  tts_language: es-US
+  tts_voice_name: es-US-Chirp3-HD-Orus
+  tts_model_name: chirp_3
+  tts_location: us</pre></details></section><section><h2>google-kore</h2><p class=desc>Mujer.</p><p>Conversacion<br><audio controls preload="none" src="google-kore-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="google-kore-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: google
+google:
+  tts_language: es-US
+  tts_voice_name: es-US-Chirp3-HD-Kore
+  tts_model_name: chirp_3
+  tts_location: us</pre></details></section><section><h2>google-aoede</h2><p class=desc>Mujer.</p><p>Conversacion<br><audio controls preload="none" src="google-aoede-conversacion.mp3"></audio></p><p>Montos<br><audio controls preload="none" src="google-aoede-montos.mp3"></audio></p><details><summary>Configuración</summary><pre>providers:
+  tts: google
+google:
+  tts_language: es-US
+  tts_voice_name: es-US-Chirp3-HD-Aoede
+  tts_model_name: chirp_3
+  tts_location: us</pre></details></section>
+</html>
