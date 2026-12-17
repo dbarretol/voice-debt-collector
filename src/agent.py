@@ -126,6 +126,8 @@ class CobranzaAgent(Agent):
     ):
         """Propone un acuerdo de pago y devuelve un resumen para leérselo al deudor. No lo registra.
 
+        Úsala solo cuando el deudor eligió una opción y dijo la fecha; no para responder preguntas.
+
         Args:
             tipo_plan: pago_total, 3_cuotas, 6_cuotas o promesa_pago.
             monto_cuota: Monto de cada cuota en soles; en pago_total y promesa_pago, el monto completo.

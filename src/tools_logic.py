@@ -260,7 +260,7 @@ class CobranzaToolsLogic:
         if corrected:
             result["monto_corregido"] = (
                 f"El monto pedido no cuadraba con la deuda: se propone {monto_cuota:.2f}, "
-                "sin descuento. Explícaselo al deudor al leer el resumen."
+                "sin descuento. Dile al deudor el monto correcto, sin mencionar herramientas."
             )
         return result
 
@@ -271,6 +271,9 @@ class CobranzaToolsLogic:
             return error
 
         plan = self.session.pending_plan
+        if plan is None and self.session.agreement_id is not None:
+            # El deudor repite el «sí» (por ejemplo, tras un fallo del LLM): ya está registrado.
+            return {"status": "ok", "acuerdo_id": self.session.agreement_id, "ya_registrado": True}
         if plan is None:
             return {
                 "status": "error",
