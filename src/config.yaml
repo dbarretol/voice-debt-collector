@@ -53,6 +53,8 @@ business:
     - "6_cuotas"
     - "promesa_pago"
   promise_max_days: 15
+  # El descuento premia pagar pronto: el pago total con descuento vence en estos días.
+  discount_payment_max_days: 7
 
 database:
   path: "data/deudores.db"

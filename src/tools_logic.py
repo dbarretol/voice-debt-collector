@@ -54,6 +54,7 @@ class CobranzaToolsLogic:
         self.max_discount = config["business"]["max_discount_percent"]
         self.valid_plans = config["business"]["valid_payment_plans"]
         self.promise_max_days = config["business"]["promise_max_days"]
+        self.discount_max_days = config["business"]["discount_payment_max_days"]
 
     async def verify_identity_logic(self, dni_digits: str) -> dict:
         # Si ya se verificó en esta sesión, no volver a comprobar ni contar un intento.
@@ -186,6 +187,15 @@ class CobranzaToolsLogic:
 
         if fecha_dt < date.today():
             return f"La fecha del primer pago no puede ser anterior a hoy ({date.today().isoformat()})."
+
+        if tipo_plan == "pago_total" and self._has_discount(monto_cuota):
+            max_fecha = date.today() + timedelta(days=self.discount_max_days)
+            if fecha_dt > max_fecha:
+                return (
+                    f"El pago total con descuento debe hacerse en {self.discount_max_days} días "
+                    f"como máximo: la fecha más lejana es {max_fecha.isoformat()}. Sin descuento "
+                    "no hay fecha máxima."
+                )
 
         if tipo_plan == "promesa_pago":
             max_fecha = date.today() + timedelta(days=self.promise_max_days)
@@ -354,6 +364,10 @@ class CobranzaToolsLogic:
         self.session.pending_plan = None
         logger.info("cancel_payment_plan: acuerdo %s anulado", acuerdo_id)
         return {"status": "ok", "anulado": "acuerdo", "acuerdo_id": acuerdo_id}
+
+    def _has_discount(self, monto: float) -> bool:
+        total = float(self.session.deudor_data["monto_total"]) if self.session.deudor_data else 0.0
+        return monto < total - AMOUNT_TOLERANCE
 
     def _check_amount(self, tipo_plan: str, monto_cuota: float, num_cuotas: int) -> str | None:
         """Comprueba que el monto cuadre con la deuda. Devuelve el error o None.

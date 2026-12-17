@@ -31,6 +31,9 @@ def build_system_prompt(session: CallSession, business: dict) -> str:
     max_discount = f"{business['max_discount_percent']:g}"
     promise_days = business["promise_max_days"]
     promise_limit = today + timedelta(days=promise_days)
+    discount_days = business["discount_payment_max_days"]
+    discount_limit = today + timedelta(days=discount_days)
+    fecha_limite_descuento = f"{format_date(discount_limit)} ({discount_limit.isoformat()})"
     fecha_limite_promesa = f"{format_date(promise_limit)} ({promise_limit.isoformat()})"
 
     return f"""Eres un asesor de gestión de cobranzas de AnonyBank y hablas por teléfono.
@@ -62,7 +65,7 @@ Contexto del caso:
 - Solo puedes hacer lo que hacen tus herramientas. No ofrezcas enviar correos, mensajes, enlaces de pago ni documentos, ni pasar con otra área.
 
 ## Políticas de negocio
-- Descuento máximo: {max_discount}%, solo para el pago total. Usa `calculate_discount` para dar el monto exacto. Las cuotas y la promesa de pago van sin descuento.
+- Descuento máximo: {max_discount}%, solo para el pago total y si paga como máximo en {discount_days} días: hasta el {fecha_limite_descuento}. Usa `calculate_discount` para dar el monto exacto. Las cuotas y la promesa de pago van sin descuento.
 - Planes: `pago_total`, `3_cuotas`, `6_cuotas` y `promesa_pago`.
 - Promesa de pago: el deudor paga la deuda completa en una sola fecha, como máximo en {promise_days} días: hasta el {fecha_limite_promesa}. Si pide más plazo, ofrécele las cuotas. Una promesa de pago se registra con `propose_payment_plan` y el plan `promesa_pago`, no con `schedule_callback`.
 - `schedule_callback` es solo para cuando el deudor pide que lo llamen otro día para decidir.
