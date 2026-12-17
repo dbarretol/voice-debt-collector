@@ -53,8 +53,16 @@ def _seconds(metrics: dict, key: str) -> str | None:
     return f"{key}={value:.2f}s" if isinstance(value, int | float) else None
 
 
-def describe_turn(role: str, text: str, metrics: dict, *, verified: bool, dni: str | None) -> str:
-    """Una línea del log por turno: quién habla, qué dijo y cuánto tardó."""
+def describe_turn(
+    role: str,
+    text: str,
+    metrics: dict,
+    *,
+    verified: bool,
+    dni: str | None,
+    interrupted: bool = False,
+) -> str:
+    """Una línea del log por turno: quién habla, qué dijo, cuánto tardó y si lo cortaron."""
     if role == "user":
         who, keys = "Deudor", ("transcription_delay", "end_of_turn_delay")
         if not verified:
@@ -63,6 +71,8 @@ def describe_turn(role: str, text: str, metrics: dict, *, verified: bool, dni: s
         who, keys = "Agente", ("llm_node_ttft", "tts_node_ttfb")
         if dni:
             text = text.replace(dni, HIDDEN * len(dni))
-    times = [t for t in (_seconds(metrics, key) for key in keys) if t]
-    suffix = f" ({', '.join(times)})" if times else ""
+    notes = [t for t in (_seconds(metrics, key) for key in keys) if t]
+    if interrupted:
+        notes.append("interrumpido")
+    suffix = f" ({', '.join(notes)})" if notes else ""
     return f"{who}: «{text}»{suffix}"

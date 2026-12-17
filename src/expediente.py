@@ -36,6 +36,24 @@ def _plan(plan: dict) -> dict:
     }
 
 
+def describe_expediente(expediente: dict) -> str:
+    """El expediente en una línea, para el log: «identidad=verificada, deuda=sí, ...»."""
+    propuesta = expediente["propuesta"]
+    resultado = expediente["resultado"]
+    if resultado is None:
+        resultado_text = "ninguno"
+    elif resultado["tipo"] == "acuerdo":
+        resultado_text = f"acuerdo {resultado['acuerdo_id']}"
+    else:
+        resultado_text = resultado["tipo"]
+    return (
+        f"identidad={expediente['identidad']['estado']}, "
+        f"deuda={'sí' if expediente['deuda'] else 'no'}, "
+        f"propuesta={propuesta['estado'] if propuesta else 'ninguna'}, "
+        f"resultado={resultado_text}, terminada={'sí' if expediente['terminada'] else 'no'}"
+    )
+
+
 def build_expediente(session: CallSession, max_discount: float) -> dict:
     """Lo que la página muestra en cada paso: identidad, deuda, propuesta y resultado.
 
