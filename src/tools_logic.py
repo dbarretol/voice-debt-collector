@@ -19,6 +19,9 @@ DERIVACIONES_TABLE = """CREATE TABLE IF NOT EXISTS derivaciones (
     created_at TEXT
 )"""
 
+# Planes cuyo monto sale de dividir la deuda, sin descuento, y sus cuotas.
+FIXED_AMOUNT_PLANS = {"3_cuotas": 3, "6_cuotas": 6, "promesa_pago": 1}
+
 PLAN_NAMES = {
     "pago_total": "pago total",
     "3_cuotas": "3 cuotas",
@@ -212,6 +215,20 @@ class CobranzaToolsLogic:
                 "cambiarlo, anúlalo antes con cancel_payment_plan.",
             }
 
+        # En las cuotas y la promesa el monto solo puede ser uno: si el deudor o el LLM
+        # dan otro, se propone el correcto. El deudor lo oye en el resumen antes de
+        # confirmar, y no hace falta otro turno para corregirlo.
+        corrected = False
+        if (
+            FIXED_AMOUNT_PLANS.get(tipo_plan) == num_cuotas
+            and self.session.deudor_data
+            and monto_cuota > 0
+        ):
+            expected = round(float(self.session.deudor_data["monto_total"]) / num_cuotas, 2)
+            if abs(monto_cuota - expected) > AMOUNT_TOLERANCE:
+                monto_cuota = expected
+                corrected = True
+
         plan_error = self._validate_plan(tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago)
         if plan_error:
             return {"status": "error", "error": plan_error}
@@ -223,13 +240,19 @@ class CobranzaToolsLogic:
             "fecha_primer_pago": fecha_primer_pago,
             "turn": user_turn,
         }
-        return {
+        result = {
             "status": "ok",
             "pendiente_de_confirmacion": True,
             "resumen": describe_plan(tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago),
             "siguiente_paso": "Lee el resumen al deudor y pregúntale si lo confirma. Todavía "
             "no está registrado. Si confirma, invoca confirm_payment_plan.",
         }
+        if corrected:
+            result["monto_corregido"] = (
+                f"El monto pedido no cuadraba con la deuda: se propone {monto_cuota:.2f}, "
+                "sin descuento. Explícaselo al deudor al leer el resumen."
+            )
+        return result
 
     async def confirm_payment_plan_logic(self, user_turn: int) -> dict:
         """Registra el acuerdo pendiente, si el deudor ya pudo responder a la propuesta."""

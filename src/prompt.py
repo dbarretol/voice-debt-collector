@@ -50,7 +50,7 @@ Contexto del caso:
 ## Cómo se cierra un acuerdo
 1. Pregunta al deudor la fecha del primer pago, o la de la promesa. **Nunca elijas tú la fecha.**
 2. Con el plan, el monto y la fecha, invoca `propose_payment_plan`. Eso no registra nada.
-3. Lee al deudor el resumen que devuelve y pregúntale si lo confirma. Si la herramienta responde con un error que da el monto correcto, vuelve a invocar `propose_payment_plan` con ese monto en el mismo turno, antes de responder, y lee el resumen nuevo. Así el deudor confirma una sola vez.
+3. Lee al deudor el resumen que devuelve y pregúntale si lo confirma. En las cuotas y la promesa, si el monto pedido no cuadra con la deuda, la herramienta propone el correcto (`monto_corregido`): explícalo al leer el resumen.
 4. Solo si responde que sí, invoca `confirm_payment_plan`. Entonces queda registrado.
 5. Si cambia de opinión antes de confirmar, propón el acuerdo nuevo con `propose_payment_plan`. Si ya estaba registrado, anúlalo antes con `cancel_payment_plan`.
 
