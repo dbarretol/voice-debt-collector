@@ -6,6 +6,7 @@ Lanza el worker de LiveKit Agents con:
 """
 
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -34,6 +35,7 @@ from src.diagnostics import (
     missing_env_problem,
     shorten_retry_warnings,
 )
+from src.expediente import EXPEDIENTE_ATTRIBUTE, build_expediente, chosen_debtor
 from src.providers.factory import get_providers
 from src.session import CallSession
 from src.session_log import describe_turn, open_session_log
@@ -146,6 +148,10 @@ async def entrypoint(ctx: JobContext) -> None:
 
     config = load_config()
     deudor_id = config.get("agent", {}).get("demo_debtor_id") or ctx.room.name
+    if not CONSOLE_MODE:
+        # La página web manda el deudor elegido como atributo de quien llama.
+        participant = await ctx.wait_for_participant()
+        deudor_id = chosen_debtor(participant.attributes, deudor_id)
     session = CallSession()
 
     # Crear STT, TTS y LLM en paralelo con la consulta del deudor: las credenciales
@@ -210,6 +216,25 @@ async def entrypoint(ctx: JobContext) -> None:
         userdata=session,
     )
 
+    # --- Expediente para la página web ---
+    max_discount = config["business"]["max_discount_percent"]
+    pending_updates: set[asyncio.Task] = set()
+
+    async def _publish_expediente() -> None:
+        expediente = json.dumps(build_expediente(session, max_discount), ensure_ascii=False)
+        try:
+            await ctx.room.local_participant.set_attributes({EXPEDIENTE_ATTRIBUTE: expediente})
+        except Exception as e:
+            logger.warning("No se pudo enviar el expediente a la página: %s", e)
+
+    def publish_expediente() -> None:
+        """Manda el expediente a la página. En la consola no hay página."""
+        if CONSOLE_MODE:
+            return
+        task = asyncio.create_task(_publish_expediente())
+        pending_updates.add(task)
+        task.add_done_callback(pending_updates.discard)
+
     # --- Manejo de Eventos de la Sesión ---
 
     @agent_session.on("function_tools_executed")
@@ -233,6 +258,7 @@ async def entrypoint(ctx: JobContext) -> None:
             elif tool_name == "escalate_to_human":
                 session.escalated = True
                 logger.warning("La sesión fue escalada a humano.")
+        publish_expediente()
 
     @agent_session.on("conversation_item_added")
     def _turn_added(ev):
@@ -291,6 +317,7 @@ async def entrypoint(ctx: JobContext) -> None:
         agent=agent,
         room_options=room_io.RoomOptions(audio_input=audio_in_opts),
     )
+    publish_expediente()
 
 
 
