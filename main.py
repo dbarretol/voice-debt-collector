@@ -44,6 +44,9 @@ load_dotenv()
 
 logger = logging.getLogger("agente-cobranzas")
 
+# En la consola el trabajo corre en un hilo del mismo proceso, así que sys.argv sirve.
+CONSOLE_MODE = len(sys.argv) > 1 and sys.argv[1] == "console"
+
 REQUIRED_ENV_VARS = [
     "LIVEKIT_URL",
     "LIVEKIT_API_KEY",
@@ -245,7 +248,11 @@ async def entrypoint(ctx: JobContext) -> None:
         else:
             logger.info("Sesión cerrada correctamente. Razón: %s", ev.reason)
         # Tras derivar o despedirse, el agente sale de la sala: en el Playground la
-        # llamada termina. En la consola el proceso sigue hasta Ctrl+C.
+        # llamada termina. En la consola no: el micrófono y el altavoz de LiveKit
+        # seguían enviando audio al bucle ya cerrado y salía «Event loop is closed».
+        # Allí la sesión ya está cerrada y el proceso sigue hasta Ctrl+C.
+        if CONSOLE_MODE:
+            return
         if session.escalated:
             ctx.shutdown(reason="llamada derivada a un asesor humano")
         elif session.call_ended:
@@ -276,6 +283,6 @@ if __name__ == "__main__":
     for handler in root_logger.handlers[:]:
         root_logger.removeHandler(handler)
     # Cada prueba en consola deja su propio archivo de log, para revisarla después.
-    if len(sys.argv) > 1 and sys.argv[1] == "console":
+    if CONSOLE_MODE:
         print(f"Log de esta sesión: {open_session_log()}")
     agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))

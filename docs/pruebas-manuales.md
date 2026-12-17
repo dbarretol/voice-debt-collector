@@ -47,7 +47,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 - **Lo que entiende:** la consola y la transcripción del Playground muestran el texto reconocido. Comparar con lo dicho.
 - **Tiempo de respuesta:** cuánto tarda en contestar al terminar de hablar.
 - **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
-- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Mientras la caja de texto espera que escribas, no acepta Ctrl+C: envía cualquier carácter (por ejemplo «.») y pulsa Ctrl+C mientras el agente piensa. Si el agente deriva o termina la llamada (`end_call`), la sesión se cierra sola tras la despedida y el agente sale de la sala, pero el proceso de la consola sigue hasta Ctrl+C. Con voz, al pulsar Ctrl+C puede salir «RuntimeError: Event loop is closed» desde `sounddevice`: es del audio de la consola de LiveKit y no afecta al log.
+- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Mientras la caja de texto espera que escribas, no acepta Ctrl+C: envía cualquier carácter (por ejemplo «.») y pulsa Ctrl+C mientras el agente piensa. Si el agente deriva o termina la llamada (`end_call`), la sesión se cierra sola tras la despedida, pero el proceso de la consola sigue hasta Ctrl+C. En el Playground, además, el agente sale de la sala; en la consola no, porque el audio de la consola de LiveKit daba «RuntimeError: Event loop is closed».
 - **La base de datos**, al terminar:
   ```bash
   uv run python -c "import sqlite3; c=sqlite3.connect('data/deudores.db'); print(*c.execute('select * from acuerdos'), sep='\n'); print(*c.execute('select * from callbacks'), sep='\n'); print(*c.execute('select * from derivaciones'), sep='\n')"
@@ -140,6 +140,9 @@ Corregidos solo en el prompt, pendientes de comprobar con Gemini en P2: que preg
 
 - Algunas respuestas tardan hasta 10 s; con la API key saturada, hasta 29 s. Tras el DNI ya no se encadenan 3 peticiones sino 2: falta medirlo en P3.
 - Si Gemini no responde, puede haber unos 20 segundos de silencio antes de que el agente diga algo.
+- A veces sugiere él la fecha del primer pago («¿le parece mañana?») en vez de preguntarla.
+- Si se pide una cuota con un monto equivocado y una fecha pasada a la vez, puede corregir solo la fecha y no decir el monto correcto hasta proponer.
+- Puede decir «esta semana» para un plazo que llega a la semana siguiente.
 - El código exige que el deudor responda antes de registrar el acuerdo, pero no entiende la respuesta: si Gemini confirma tras un «no», se registra. Por eso se prueba en P2.1.
 
 ## 5. Cómo anotar los resultados

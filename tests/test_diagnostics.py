@@ -203,6 +203,8 @@ async def test_check_all_continues_after_a_wrong_selector(config, monkeypatch, c
     for name in ("LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "GOOGLE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     config["providers"] = {"stt": "otro", "llm": "google", "tts": "livekit"}
+    # Fijo, para no depender del modo que tenga config.yaml.
+    config["google"]["llm"]["auth"] = "api_key"
     assert await check_all(config) is False
     output = capsys.readouterr().out
     assert "providers.stt" in output
