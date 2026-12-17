@@ -1,105 +1,61 @@
 import { NextResponse } from 'next/server';
-import {
-  AccessToken,
-  type AccessTokenOptions,
-  RoomConfiguration,
-  TrackSource,
-  type VideoGrant,
-} from 'livekit-server-sdk';
+import { AccessToken, TrackSource, type VideoGrant } from 'livekit-server-sdk';
+import { listDeudores } from '@/lib/deudores';
 
-type ConnectionDetails = {
-  serverUrl: string;
-  roomName: string;
-  participantName: string;
-  participantToken: string;
-};
-
-// NOTE: you are expected to define the following environment variables in `.env.local`:
+// Las claves se leen del .env de la raíz (ver package.json) y nunca llegan al navegador.
 const API_KEY = process.env.LIVEKIT_API_KEY;
 const API_SECRET = process.env.LIVEKIT_API_SECRET;
 const LIVEKIT_URL = process.env.LIVEKIT_URL;
 
-// don't cache the results
+// Cada llamada pide un token nuevo.
 export const revalidate = 0;
 
+/**
+ * Da el token para entrar a una sala nueva, con el deudor elegido como atributo.
+ * El agente lo lee al empezar (main.py) para saber a quién llama.
+ *
+ * Es solo para la demo en local: no pide autenticación.
+ */
 export async function POST(req: Request) {
-  // make an exception for the vercel preview environment
-  if (process.env.NODE_ENV !== 'development' && process.env.IS_VERCEL_PREVIEW !== 'true') {
-    throw new Error(
-      'THIS API ROUTE IS INSECURE. DO NOT USE THIS ROUTE IN PRODUCTION WITHOUT AN AUTHENTICATION LAYER.'
-    );
-  }
-
-  try {
-    if (LIVEKIT_URL === undefined) {
-      throw new Error('LIVEKIT_URL is not defined');
-    }
-    if (API_KEY === undefined) {
-      throw new Error('LIVEKIT_API_KEY is not defined');
-    }
-    if (API_SECRET === undefined) {
-      throw new Error('LIVEKIT_API_SECRET is not defined');
-    }
-
-    // Parse room config from request body.
-    const body = await req.json();
-    const roomConfig = body?.room_config
-      ? RoomConfiguration.fromJson(body.room_config, { ignoreUnknownFields: true })
-      : new RoomConfiguration();
-
-    // Generate participant token
-    const participantName = 'user';
-    const participantIdentity = `voice_assistant_user_${Math.floor(Math.random() * 10_000)}`;
-    const roomName = `voice_assistant_room_${Math.floor(Math.random() * 10_000)}`;
-
-    const participantToken = await createParticipantToken(
-      { identity: participantIdentity, name: participantName },
-      roomName,
-      roomConfig
-    );
-
-    // Return connection details
-    const data: ConnectionDetails = {
-      serverUrl: LIVEKIT_URL,
-      roomName,
-      participantName,
-      participantToken,
-    };
-    const headers = new Headers({
-      'Cache-Control': 'no-store',
+  if (process.env.NODE_ENV !== 'development') {
+    return new NextResponse('Esta ruta solo funciona en modo desarrollo (pnpm dev).', {
+      status: 403,
     });
-    return NextResponse.json(data, { headers });
-  } catch (error) {
-    if (error instanceof Error) {
-      console.error(error);
-      return new NextResponse(error.message, { status: 500 });
-    }
   }
-}
+  if (!LIVEKIT_URL || !API_KEY || !API_SECRET) {
+    return new NextResponse(
+      'Faltan LIVEKIT_URL, LIVEKIT_API_KEY o LIVEKIT_API_SECRET en el .env de la raíz.',
+      { status: 500 }
+    );
+  }
 
-function createParticipantToken(
-  userInfo: AccessTokenOptions,
-  roomName: string,
-  roomConfig: RoomConfiguration | undefined
-): Promise<string> {
-  const at = new AccessToken(API_KEY, API_SECRET, {
-    ...userInfo,
+  const body = await req.json().catch(() => ({}));
+  const deudorId = typeof body?.deudor_id === 'string' ? body.deudor_id : '';
+  if (!listDeudores().some((deudor) => deudor.id === deudorId)) {
+    return new NextResponse('Ese deudor no está en la base de datos.', { status: 400 });
+  }
+
+  const suffix = Math.floor(Math.random() * 100_000);
+  const roomName = `cobranza_${suffix}`;
+  const token = new AccessToken(API_KEY, API_SECRET, {
+    identity: `deudor_${suffix}`,
+    name: 'Deudor',
     ttl: '15m',
+    attributes: { deudor_id: deudorId },
   });
   const grant: VideoGrant = {
     room: roomName,
     roomJoin: true,
     canPublish: true,
-    // Voice only: the browser can publish its microphone, not a camera or a screen.
+    // Solo voz: el navegador publica el micrófono, ni cámara ni pantalla.
     canPublishSources: [TrackSource.MICROPHONE],
     canPublishData: true,
     canSubscribe: true,
   };
-  at.addGrant(grant);
+  token.addGrant(grant);
 
-  if (roomConfig) {
-    at.roomConfig = roomConfig;
-  }
-
-  return at.toJwt();
+  return NextResponse.json(
+    { serverUrl: LIVEKIT_URL, participantToken: await token.toJwt() },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
 }

@@ -1,102 +1,46 @@
-import { Public_Sans } from 'next/font/google';
-import localFont from 'next/font/local';
-import { ThemeProvider } from '@/components/app/theme-provider';
-import { ThemeToggle } from '@/components/app/theme-toggle';
-import { cn } from '@/lib/shadcn/utils';
+import { IBM_Plex_Sans, IBM_Plex_Serif } from 'next/font/google';
 import '@/styles/globals.css';
 
-const publicSans = Public_Sans({
-  variable: '--font-public-sans',
+const plexSans = IBM_Plex_Sans({
+  variable: '--font-plex-sans',
   subsets: ['latin'],
+  weight: ['400', '500', '600'],
 });
 
-const commitMono = localFont({
-  display: 'swap',
-  variable: '--font-commit-mono',
-  src: [
-    {
-      path: '../fonts/CommitMono-400-Regular.otf',
-      weight: '400',
-      style: 'normal',
-    },
-    {
-      path: '../fonts/CommitMono-700-Regular.otf',
-      weight: '700',
-      style: 'normal',
-    },
-    {
-      path: '../fonts/CommitMono-400-Italic.otf',
-      weight: '400',
-      style: 'italic',
-    },
-    {
-      path: '../fonts/CommitMono-700-Italic.otf',
-      weight: '700',
-      style: 'italic',
-    },
-  ],
+// Solo para montos y la constancia, como en un documento bancario.
+const plexSerif = IBM_Plex_Serif({
+  variable: '--font-plex-serif',
+  subsets: ['latin'],
+  weight: ['500', '600'],
 });
 
-interface RootLayoutProps {
-  children: React.ReactNode;
-}
+export const metadata = {
+  title: 'AnonyBank: cobranzas por voz (demo)',
+  description: 'Demo de un agente de voz que cobra deudas, hecho con LiveKit Agents y Gemini.',
+};
 
-export default function RootLayout({ children }: RootLayoutProps) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={cn(
-        publicSans.variable,
-        commitMono.variable,
-        'scroll-smooth font-sans antialiased'
-      )}
-    >
-      <head>
-        <title>LiveKit Voice Agent</title>
-        <meta name="description" content="A voice agent built with LiveKit" />
-      </head>
-      <body className="overflow-x-hidden">
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
-          <header className="fixed top-0 left-0 z-50 hidden w-full flex-row justify-between p-6 md:flex">
-            <a
-              target="_blank"
-              rel="noopener noreferrer"
-              href="https://livekit.io"
-              className="scale-100 transition-transform duration-300 hover:scale-110"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/lk-logo.svg" alt="LiveKit Logo" className="block size-6 dark:hidden" />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/lk-logo-dark.svg"
-                alt="LiveKit Logo"
-                className="hidden size-6 dark:block"
-              />
-            </a>
-            <span className="text-foreground font-mono text-xs font-bold tracking-wider uppercase">
-              Built with{' '}
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://docs.livekit.io/agents"
-                className="underline underline-offset-4"
-              >
-                LiveKit Agents
-              </a>
-            </span>
-          </header>
-
-          {children}
-          <div className="group fixed bottom-0 left-1/2 z-50 mb-2 -translate-x-1/2">
-            <ThemeToggle className="translate-y-20 transition-transform delay-150 duration-300 group-hover:translate-y-0" />
+    <html lang="es" className={`${plexSans.variable} ${plexSerif.variable} antialiased`}>
+      <body className="bg-papel text-tinta flex min-h-svh flex-col font-sans">
+        <header className="border-regla flex flex-wrap items-baseline justify-between gap-2 border-b px-6 py-5 md:px-12">
+          <div className="flex items-baseline gap-3">
+            <span className="text-xl font-semibold">AnonyBank</span>
+            <span className="text-lapiz text-sm">Cobranzas, demostración</span>
           </div>
-        </ThemeProvider>
+          <span className="text-lapiz text-sm">Todos los datos son ficticios</span>
+        </header>
+        {children}
+        <footer className="border-regla text-lapiz mt-auto border-t px-6 py-5 text-sm md:px-12">
+          Agente de voz hecho con{' '}
+          <a href="https://docs.livekit.io/agents/" className="enlace">
+            LiveKit Agents
+          </a>{' '}
+          y Gemini.{' '}
+          <a href="https://github.com/dbarretol/voice-debt-collector" className="enlace">
+            Código en GitHub
+          </a>
+        </footer>
       </body>
     </html>
   );
