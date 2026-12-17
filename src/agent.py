@@ -18,6 +18,8 @@ ESCALATION_FAREWELL = (
     "Voy a derivar su caso a un asesor de AnonyBank, que se comunicará con usted. "
     "Gracias por su tiempo. Hasta luego."
 )
+# Si se deriva porque se agotaron los intentos de verificar el DNI, se dice por qué.
+UNVERIFIED_FAREWELL = "No pude verificar su identidad. " + ESCALATION_FAREWELL
 
 
 def build_greeting(nombre: str | None, now: datetime | None = None) -> str:
@@ -165,6 +167,8 @@ class CobranzaAgent(Agent):
         if result.get("duplicate"):
             return None
         # Despedida fija y fin de la llamada. Sin resultado, el LLM no responde.
-        farewell = self.session.say(ESCALATION_FAREWELL, allow_interruptions=False)
+        unverified = not self.call_session.identity_verified
+        text = UNVERIFIED_FAREWELL if unverified else ESCALATION_FAREWELL
+        farewell = self.session.say(text, allow_interruptions=False)
         farewell.add_done_callback(lambda _: self.session.shutdown())
         return None
