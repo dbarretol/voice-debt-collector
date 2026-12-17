@@ -27,15 +27,25 @@ from livekit.agents import (
 from livekit.plugins import noise_cancellation, silero
 
 from src.agent import CobranzaAgent
-from src.diagnostics import LLMMonitor, log_errors, missing_env, missing_env_problem
+from src.diagnostics import (
+    LLMMonitor,
+    log_errors,
+    missing_env,
+    missing_env_problem,
+    shorten_retry_warnings,
+)
 from src.providers.factory import get_providers
 from src.session import CallSession
+from src.session_log import describe_turn, open_session_log
 from src.speech import speak_amounts
 
 # Cargar .env antes de leer cualquier variable de entorno.
 load_dotenv()
 
 logger = logging.getLogger("agente-cobranzas")
+
+# En la consola el trabajo corre en un hilo del mismo proceso, así que sys.argv sirve.
+CONSOLE_MODE = len(sys.argv) > 1 and sys.argv[1] == "console"
 
 REQUIRED_ENV_VARS = [
     "LIVEKIT_URL",
@@ -98,6 +108,24 @@ def initialize() -> dict | None:
     return config
 
 
+def release_console_audio() -> None:
+    """Cierra el micrófono y el altavoz de la consola de LiveKit al terminar la llamada.
+
+    La consola los deja abiertos hasta Ctrl+C: el indicador del micrófono sigue
+    encendido y, al salir, mandan audio al bucle ya cerrado («Event loop is closed»).
+    """
+    try:
+        from livekit.agents.cli.cli import AgentsConsole
+
+        console = AgentsConsole.get_instance()
+        for name in ("set_microphone_enabled", "set_speaker_enabled"):
+            method = getattr(console, name, None)
+            if method:
+                method(False)
+    except Exception as e:
+        logger.warning("No se pudo cerrar el audio de la consola: %s", e)
+
+
 def prewarm(proc: agents.JobProcess):
     """Pre-carga el VAD y los plugins de los proveedores para reducir la latencia inicial."""
     get_providers(load_config())
@@ -109,6 +137,8 @@ async def entrypoint(ctx: JobContext) -> None:
     # Seguridad: Conectar inmediatamente para asegurar el job ante el orquestador
     # y evitar el timeout de 10s si la resolución ADC o DB es lenta.
     await ctx.connect()
+    # Aquí y no al arrancar: en modo dev cada llamada corre en otro proceso.
+    shorten_retry_warnings()
     logger.info("Iniciando entrypoint para sala: %s", ctx.room.name)
 
     config = load_config()
@@ -156,6 +186,9 @@ async def entrypoint(ctx: JobContext) -> None:
             # v1-mini corre en local y sin costo. Sin fijar la versión, en modo dev
             # se usaría el modelo de LiveKit Cloud, que tiene un límite mensual.
             turn_detection=inference.TurnDetector(version="v1-mini"),
+            # Espera mínima tras la última palabra antes de cerrar el turno. Con la de
+            # LiveKit (0,3 s) el texto del STT llegaba a veces después de cerrarlo.
+            endpointing=dict(min_delay=config["agent"].get("endpointing_min_delay", 0.3)),
             interruption=dict(
                 enabled=True,
                 mode="adaptive",
@@ -184,7 +217,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
             if tool_name == "verify_identity":
                 if session.identity_verified:
-                    logger.info("Identidad verificada correctamente.")
+                    logger.info("Identidad verificada correctamente, con la deuda en la respuesta.")
                 elif session.identity_attempts >= 3:
                     logger.warning("Máximo de intentos de verificación alcanzado.")
             elif tool_name == "get_debt_info":
@@ -197,6 +230,21 @@ async def entrypoint(ctx: JobContext) -> None:
             elif tool_name == "escalate_to_human":
                 session.escalated = True
                 logger.warning("La sesión fue escalada a humano.")
+
+    @agent_session.on("conversation_item_added")
+    def _turn_added(ev):
+        item = ev.item
+        if getattr(item, "type", None) != "message" or item.role not in ("user", "assistant"):
+            return
+        logger.info(
+            describe_turn(
+                item.role,
+                item.text_content or "",
+                dict(item.metrics or {}),
+                verified=session.identity_verified,
+                dni=(session.deudor_data or {}).get("dni"),
+            )
+        )
 
     @agent_session.on("agent_state_changed")
     def _agent_state(ev):
@@ -217,6 +265,17 @@ async def entrypoint(ctx: JobContext) -> None:
             )
         else:
             logger.info("Sesión cerrada correctamente. Razón: %s", ev.reason)
+        # Tras derivar o despedirse, el agente sale de la sala: en el Playground la
+        # llamada termina. En la consola no: el micrófono y el altavoz de LiveKit
+        # seguían enviando audio al bucle ya cerrado y salía «Event loop is closed».
+        # Allí se cierran el micrófono y el altavoz, y el proceso sigue hasta Ctrl+C.
+        if CONSOLE_MODE:
+            release_console_audio()
+            return
+        if session.escalated:
+            ctx.shutdown(reason="llamada derivada a un asesor humano")
+        elif session.call_ended:
+            ctx.shutdown(reason="llamada terminada por el agente")
 
     # 4. Configuración de audio
     audio_in_opts = room_io.AudioInputOptions(
@@ -242,4 +301,7 @@ if __name__ == "__main__":
     root_logger = logging.getLogger()
     for handler in root_logger.handlers[:]:
         root_logger.removeHandler(handler)
+    # Cada prueba en consola deja su propio archivo de log, para revisarla después.
+    if CONSOLE_MODE:
+        print(f"Log de esta sesión: {open_session_log()}")
     agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))

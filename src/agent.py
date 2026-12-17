@@ -1,5 +1,6 @@
 import logging
 from collections.abc import AsyncIterable
+from datetime import datetime
 
 from livekit.agents import Agent, APIError, RunContext, function_tool, llm
 from src.prompt import build_system_prompt
@@ -11,35 +12,51 @@ logger = logging.getLogger("agente-cobranzas")
 # Frases fijas para cuando falla el LLM: no dependen de él.
 CUT_APOLOGY = " Disculpe, se cortó un momento. "
 ASK_TO_REPEAT = "Disculpe, tengo un problema técnico. ¿Me lo puede repetir, por favor?"
-FALLBACK_GREETING = (
-    "Hola, le saluda el asistente virtual de AnonyBank. Para verificar su identidad, "
-    "¿me indica los últimos 4 dígitos de su DNI?"
-)
 MAX_RESUMES = 2
+# Despedida al derivar. No menciona la deuda: también se usa si no se verificó la identidad.
+ESCALATION_FAREWELL = (
+    "Voy a derivar su caso a un asesor de AnonyBank, que se comunicará con usted. "
+    "Gracias por su tiempo. Hasta luego."
+)
+# Si se deriva porque se agotaron los intentos de verificar el DNI, se dice por qué.
+UNVERIFIED_FAREWELL = "No pude verificar su identidad. " + ESCALATION_FAREWELL
+# Despedida al terminar la llamada sin derivar.
+CLOSING_FAREWELL = "Gracias por su tiempo. Hasta luego."
+
+
+def build_greeting(nombre: str | None, now: datetime | None = None) -> str:
+    """Saludo fijo: lo escribe el código, no el LLM.
+
+    Sale al instante, no gasta una petición y no depende de que Gemini responda.
+    No dice el motivo de la llamada: la deuda se menciona solo tras verificar la identidad.
+    """
+    hour = (now or datetime.now()).hour
+    if hour < 12:
+        saludo = "Buenos días"
+    elif hour < 19:
+        saludo = "Buenas tardes"
+    else:
+        saludo = "Buenas noches"
+    destinatario = f", {nombre}" if nombre else ""
+    return (
+        f"{saludo}{destinatario}. Le saluda el asistente virtual de AnonyBank. "
+        "Para verificar su identidad, ¿me indica los últimos 4 dígitos de su DNI?"
+    )
 
 
 class CobranzaAgent(Agent):
     def __init__(self, session: CallSession, config: dict):
         # Instructions directas para compatibilidad con el framework
-        super().__init__(instructions=build_system_prompt(session))
+        super().__init__(instructions=build_system_prompt(session, config["business"]))
         self.call_session = session
         self.config = config
         self.logic = CobranzaToolsLogic(session, config)
 
     async def on_enter(self) -> None:
-        """Saludo inicial generado por el LLM (patrón oficial LiveKit).
-        
-        Usar generate_reply() en vez de session.say() permite que el LLM
-        haga streaming token-a-token al TTS, eliminando buffer underruns
-        que causaban silencios a mitad de frase con textos largos.
-        """
-        nombre = self.call_session.deudor_data.get("nombre", "") if self.call_session.deudor_data else "el cliente"
-        self.session.generate_reply(
-            instructions=f"Saluda al deudor {nombre} de parte del banco AnonyBank, "
-            "menciónale brevemente que le llamas con respecto a la gestión de una deuda "
-            "que mantiene con la entidad, y solicítale los últimos 4 dígitos de su DNI "
-            "para verificar su identidad. Sé profesional y conciso."
-        )
+        nombre = self.call_session.deudor_data.get("nombre") if self.call_session.deudor_data else None
+        # Sin interrupciones: en la prueba con voz, un ruido del micrófono cortó el saludo
+        # antes de que pidiera el DNI.
+        self.session.say(build_greeting(nombre), allow_interruptions=False)
 
     async def llm_node(self, chat_ctx, tools, model_settings) -> AsyncIterable:
         """Genera la respuesta y la retoma si el LLM falla a mitad.
@@ -68,9 +85,7 @@ class CobranzaAgent(Agent):
                     return
                 if not partial.strip() or attempt == MAX_RESUMES:
                     logger.warning("El LLM no respondió: se usa una frase fija")
-                    has_user_turn = any(m.role == "user" for m in chat_ctx.messages())
-                    starting = not has_user_turn and not (spoken + partial).strip()
-                    yield FALLBACK_GREETING if starting else f" {ASK_TO_REPEAT}"
+                    yield f" {ASK_TO_REPEAT}"
                     return
 
                 logger.warning("Respuesta del LLM cortada: se retoma la frase")
@@ -87,12 +102,12 @@ class CobranzaAgent(Agent):
 
     @function_tool()
     async def verify_identity(self, context: RunContext, dni_digits: str):
-        """Verifica los últimos 4 dígitos del DNI del deudor."""
+        """Verifica los últimos 4 dígitos del DNI del deudor. Si son correctos, devuelve también la deuda."""
         return await self.logic.verify_identity_logic(dni_digits)
 
     @function_tool()
     async def get_debt_info(self, context: RunContext):
-        """Obtiene la información de deuda del deudor actual. Solo usar después de verificar identidad."""
+        """Vuelve a leer la deuda del deudor. Ya viene en la respuesta de verify_identity."""
         return await self.logic.get_debt_info_logic()
 
     @function_tool()
@@ -100,8 +115,12 @@ class CobranzaAgent(Agent):
         """Calcula el monto final aplicando un descuento permitido sobre la deuda actual."""
         return await self.logic.calculate_discount_logic(porcentaje_descuento)
 
+    def _user_turns(self) -> int:
+        """Mensajes del deudor hasta ahora, incluido el del turno en curso."""
+        return sum(1 for message in self.chat_ctx.messages() if message.role == "user")
+
     @function_tool()
-    async def register_payment_plan(
+    async def propose_payment_plan(
         self,
         context: RunContext,
         tipo_plan: str,
@@ -109,17 +128,65 @@ class CobranzaAgent(Agent):
         num_cuotas: int,
         fecha_primer_pago: str,
     ):
-        """Registra un acuerdo de pago confirmado por el deudor."""
-        return await self.logic.register_payment_plan_logic(
-            tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago
+        """Propone un acuerdo de pago y devuelve un resumen para leérselo al deudor. No lo registra.
+
+        Úsala solo cuando el deudor eligió una opción y dijo la fecha; no para responder preguntas.
+
+        Args:
+            tipo_plan: pago_total, 3_cuotas, 6_cuotas o promesa_pago.
+            monto_cuota: Monto de cada cuota en soles; en pago_total y promesa_pago, el monto completo.
+            num_cuotas: 1 en pago_total y promesa_pago; 3 o 6 en las cuotas.
+            fecha_primer_pago: Fecha que eligió el deudor, en formato YYYY-MM-DD.
+        """
+        return await self.logic.propose_payment_plan_logic(
+            tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago, self._user_turns()
         )
 
     @function_tool()
+    async def confirm_payment_plan(self, context: RunContext):
+        """Registra el acuerdo propuesto. Úsala solo cuando el deudor confirmó el resumen."""
+        return await self.logic.confirm_payment_plan_logic(self._user_turns())
+
+    @function_tool()
+    async def cancel_payment_plan(self, context: RunContext):
+        """Anula el acuerdo de esta llamada, propuesto o registrado, cuando el deudor cambia de opinión."""
+        return await self.logic.cancel_payment_plan_logic()
+
+    @function_tool()
     async def schedule_callback(self, context: RunContext, fecha: str, motivo: str):
-        """Programa una devolución de llamada para el deudor actual."""
+        """Programa una llamada para otro día, cuando el deudor la pide para decidir. No sirve para promesas de pago.
+
+        Args:
+            fecha: Fecha de la llamada, en formato YYYY-MM-DD.
+            motivo: Por qué el deudor pide que lo llamen.
+        """
         return await self.logic.schedule_callback_logic(fecha, motivo)
 
     @function_tool()
     async def escalate_to_human(self, context: RunContext, motivo: str):
-        """Escala la llamada a un agente humano."""
-        return await self.logic.escalate_to_human_logic(motivo)
+        """Deriva la llamada a un asesor humano y la termina.
+
+        Args:
+            motivo: Por qué se deriva, en una frase.
+        """
+        result = await self.logic.escalate_to_human_logic(motivo)
+        if result.get("duplicate"):
+            return None
+        unverified = not self.call_session.identity_verified
+        self._hang_up(UNVERIFIED_FAREWELL if unverified else ESCALATION_FAREWELL)
+        return None
+
+    @function_tool()
+    async def end_call(self, context: RunContext):
+        """Se despide y termina la llamada. Úsala cuando el deudor no necesita nada más o se despide."""
+        if self.call_session.call_ended or self.call_session.escalated:
+            return None
+        self.call_session.call_ended = True
+        logger.info("Llamada terminada por el agente")
+        self._hang_up(CLOSING_FAREWELL)
+        return None
+
+    def _hang_up(self, farewell_text: str) -> None:
+        """Dice la despedida fija y cierra la sesión. Sin resultado de la herramienta, el LLM no responde."""
+        farewell = self.session.say(farewell_text, allow_interruptions=False)
+        farewell.add_done_callback(lambda _: self.session.shutdown())

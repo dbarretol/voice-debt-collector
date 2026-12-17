@@ -119,6 +119,7 @@ async def test_monitor_counts_requests_and_explains_errors(session, config, capl
             if agent_session.current_speech:
                 await agent_session.current_speech.wait_for_playout()
             await agent_session.generate_reply(user_input="Hola")
+            await agent_session.generate_reply(user_input="¿Me oye?")
     assert (monitor.answered, monitor.failed) == (1, 1)
     assert "no está disponible en la ubicación global" in caplog.text
 
@@ -202,8 +203,29 @@ async def test_check_all_continues_after_a_wrong_selector(config, monkeypatch, c
     for name in ("LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "GOOGLE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     config["providers"] = {"stt": "otro", "llm": "google", "tts": "livekit"}
+    # Fijo, para no depender del modo que tenga config.yaml.
+    config["google"]["llm"]["auth"] = "api_key"
     assert await check_all(config) is False
     output = capsys.readouterr().out
     assert "providers.stt" in output
     assert "Falta GOOGLE_API_KEY" in output
     assert "LIVEKIT_API_KEY" in output
+
+
+def test_retry_warnings_are_one_line(caplog):
+    from src.diagnostics import shorten_retry_warnings
+
+    shorten_retry_warnings()
+    shorten_retry_warnings()
+    lk_logger = logging.getLogger("livekit.agents")
+    try:
+        raise RuntimeError("503 UNAVAILABLE")
+    except RuntimeError as error:
+        with caplog.at_level(logging.WARNING, logger="livekit.agents"):
+            lk_logger.warning("failed to generate LLM completion; retrying", exc_info=error)
+            lk_logger.warning("otro aviso", exc_info=error)
+    retry, other = caplog.records
+    assert retry.getMessage() == "failed to generate LLM completion; retrying: 503 UNAVAILABLE"
+    assert retry.exc_info is None
+    assert other.exc_info is not None
+    assert len(lk_logger.filters) == 1

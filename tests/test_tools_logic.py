@@ -1,9 +1,4 @@
-"""Reglas de negocio de src/tools_logic.py.
-
-Las pruebas marcadas con `known_bug` describen el comportamiento correcto que
-todavía no se cumple. Son estrictas: al corregir el fallo, la prueba avisa de
-que hay que quitar la marca.
-"""
+"""Reglas de negocio de src/tools_logic.py (RF-NEG-1 a RF-NEG-5)."""
 
 import logging
 from datetime import date, timedelta
@@ -11,12 +6,16 @@ from datetime import date, timedelta
 import pytest
 
 
-def known_bug(reason: str):
-    return pytest.mark.xfail(reason=reason, raises=AssertionError, strict=True)
-
-
 def in_days(days: int) -> str:
     return (date.today() + timedelta(days=days)).isoformat()
+
+
+async def register(logic, *plan) -> dict:
+    """Propone el acuerdo en un turno y lo confirma en el siguiente, como el deudor."""
+    proposal = await logic.propose_payment_plan_logic(*plan, user_turn=1)
+    if proposal["status"] != "ok":
+        return proposal
+    return await logic.confirm_payment_plan_logic(user_turn=2)
 
 
 # --- Verificación de identidad ---
@@ -25,8 +24,22 @@ def in_days(days: int) -> str:
 @pytest.mark.parametrize("digits", ["4821", "4 8 2 1", "4-8-2-1", "el 4821"])
 async def test_verify_identity_accepts_correct_dni(logic, digits):
     result = await logic.verify_identity_logic(digits)
-    assert result == {"status": "ok", "verified": True}
+    assert result["status"] == "ok"
+    assert result["verified"] is True
     assert logic.session.identity_verified
+
+
+async def test_verify_identity_returns_the_debt_without_dni(logic):
+    """Con la deuda en la misma respuesta, el LLM no necesita otra petición para leerla."""
+    result = await logic.verify_identity_logic("4821")
+    assert result["deuda"]["monto_total"] == 850.0
+    assert result["deuda"]["pago_total_con_descuento_maximo"] == 722.5
+    assert "dni" not in result["deuda"]
+    assert logic.session.debt_info_retrieved
+
+
+async def test_failed_verification_returns_no_debt(logic):
+    assert "deuda" not in await logic.verify_identity_logic("0000")
 
 
 @pytest.mark.parametrize("digits", ["0000", "", "482", "no lo sé"])
@@ -54,14 +67,22 @@ async def test_verify_identity_fails_without_debtor(logic):
     assert (await logic.verify_identity_logic("4821"))["verified"] is False
 
 
-@known_bug("Tras 3 intentos fallidos todavía se acepta el DNI correcto")
 async def test_verify_identity_blocks_after_three_failures(logic):
     for _ in range(3):
         await logic.verify_identity_logic("0000")
     assert (await logic.verify_identity_logic("4821"))["verified"] is False
 
 
-@known_bug("Los dígitos del DNI se escriben en el log")
+async def test_verify_identity_blocked_asks_to_escalate_without_counting(logic):
+    for _ in range(3):
+        await logic.verify_identity_logic("0000")
+    result = await logic.verify_identity_logic("4821")
+    assert result["blocked"] is True
+    assert result["must_escalate"] is True
+    assert logic.session.identity_attempts == 3
+    assert (await logic.get_debt_info_logic())["status"] == "error"
+
+
 async def test_verify_identity_does_not_log_dni(logic, caplog):
     with caplog.at_level(logging.DEBUG):
         await logic.verify_identity_logic("4821")
@@ -75,7 +96,9 @@ async def test_financial_tools_require_verified_identity(logic, query):
     results = [
         await logic.get_debt_info_logic(),
         await logic.calculate_discount_logic(10),
-        await logic.register_payment_plan_logic("3_cuotas", 283.33, 3, in_days(1)),
+        await register(logic, "3_cuotas", 283.33, 3, in_days(1)),
+        await logic.confirm_payment_plan_logic(user_turn=2),
+        await logic.cancel_payment_plan_logic(),
     ]
     for result in results:
         assert result == {"status": "error", "error": "Identidad no verificada."}
@@ -87,6 +110,7 @@ async def test_get_debt_info_returns_debt_without_dni(verified):
     assert result["status"] == "ok"
     assert result["monto_total"] == 850.0
     assert result["dias_mora"] == 15
+    assert result["pago_total_con_descuento_maximo"] == 722.5
     assert "dni" not in result
 
 
@@ -107,7 +131,6 @@ async def test_calculate_discount_rejects_above_maximum(verified):
     assert (await verified.calculate_discount_logic(15.01))["status"] == "error"
 
 
-@known_bug("Un descuento negativo aumenta la deuda en vez de rechazarse")
 async def test_calculate_discount_rejects_negative(verified):
     assert (await verified.calculate_discount_logic(-10))["status"] == "error"
 
@@ -124,8 +147,8 @@ async def test_calculate_discount_rejects_negative(verified):
         ("promesa_pago", 850.0, 1),
     ],
 )
-async def test_register_payment_plan_saves_agreement(verified, query, plan, amount, installments):
-    result = await verified.register_payment_plan_logic(plan, amount, installments, in_days(1))
+async def test_payment_plan_saves_agreement(verified, query, plan, amount, installments):
+    result = await register(verified, plan, amount, installments, in_days(1))
     assert result["status"] == "ok"
     assert query(
         "SELECT id, deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago FROM acuerdos"
@@ -145,46 +168,203 @@ async def test_register_payment_plan_saves_agreement(verified, query, plan, amou
         pytest.param("3_cuotas", 283.33, 3, "mañana", id="fecha no ISO"),
     ],
 )
-async def test_register_payment_plan_rejects_invalid(
+async def test_payment_plan_rejects_invalid(
     verified, query, plan, amount, installments, when
 ):
-    result = await verified.register_payment_plan_logic(plan, amount, installments, when)
+    result = await register(verified, plan, amount, installments, when)
     assert result["status"] == "error"
     assert query("SELECT * FROM acuerdos") == []
 
 
 async def test_promise_respects_maximum_days(verified):
-    late = await verified.register_payment_plan_logic("promesa_pago", 850, 1, in_days(16))
-    on_time = await verified.register_payment_plan_logic("promesa_pago", 850, 1, in_days(15))
+    late = await register(verified, "promesa_pago", 850, 1, in_days(16))
+    on_time = await register(verified, "promesa_pago", 850, 1, in_days(15))
     assert (late["status"], on_time["status"]) == ("error", "ok")
+    assert in_days(15) in late["error"]
 
 
-async def test_register_payment_plan_twice_saves_once(verified, query):
+async def test_discounted_payment_respects_maximum_days(verified):
+    late = await register(verified, "pago_total", 722.5, 1, in_days(8))
+    on_time = await register(verified, "pago_total", 722.5, 1, in_days(7))
+    assert (late["status"], on_time["status"]) == ("error", "ok")
+    assert in_days(7) in late["error"]
+
+
+async def test_full_payment_without_discount_has_no_maximum_days(verified):
+    assert (await register(verified, "pago_total", 850.0, 1, in_days(60)))["status"] == "ok"
+
+
+# --- Confirmación, cambio y anulación ---
+
+
+async def test_proposal_saves_nothing_and_returns_a_summary(verified, query):
+    result = await verified.propose_payment_plan_logic(
+        "3_cuotas", 283.33, 3, "2027-01-16", user_turn=1
+    )
+    assert result["status"] == "ok"
+    assert result["pendiente_de_confirmacion"] is True
+    assert result["resumen"] == (
+        "3 cuotas de 283.33 soles cada una; la primera, el sábado 16 de enero de 2027"
+    )
+    assert query("SELECT * FROM acuerdos") == []
+
+
+async def test_confirmation_in_the_same_turn_is_rejected(verified, query):
+    await verified.propose_payment_plan_logic("3_cuotas", 283.33, 3, in_days(1), user_turn=1)
+    result = await verified.confirm_payment_plan_logic(user_turn=1)
+    assert result["status"] == "error"
+    assert "no respondió" in result["error"]
+    assert query("SELECT * FROM acuerdos") == []
+    # Tras la respuesta del deudor sí se registra.
+    assert (await verified.confirm_payment_plan_logic(user_turn=2))["status"] == "ok"
+
+
+async def test_confirmation_without_proposal_is_rejected(verified, query):
+    result = await verified.confirm_payment_plan_logic(user_turn=5)
+    assert result["status"] == "error"
+    assert query("SELECT * FROM acuerdos") == []
+
+
+async def test_repeated_confirmation_keeps_one_agreement(verified, query):
+    first = await register(verified, "3_cuotas", 283.33, 3, in_days(1))
+    again = await verified.confirm_payment_plan_logic(user_turn=3)
+    assert again == {"status": "ok", "acuerdo_id": first["acuerdo_id"], "ya_registrado": True}
+    assert query("SELECT COUNT(*) FROM acuerdos") == [(1,)]
+
+
+async def test_new_proposal_replaces_the_pending_one(verified, query):
+    await verified.propose_payment_plan_logic("6_cuotas", 141.67, 6, in_days(1), user_turn=1)
+    await verified.propose_payment_plan_logic("3_cuotas", 283.33, 3, in_days(2), user_turn=2)
+    await verified.confirm_payment_plan_logic(user_turn=3)
+    assert query("SELECT tipo_plan, fecha_primer_pago FROM acuerdos") == [("3_cuotas", in_days(2))]
+
+
+async def test_only_one_agreement_per_call(verified, query):
+    await register(verified, "3_cuotas", 283.33, 3, in_days(1))
+    result = await verified.propose_payment_plan_logic(
+        "3_cuotas", 283.33, 3, in_days(5), user_turn=3
+    )
+    assert result["status"] == "error"
+    assert "cancel_payment_plan" in result["error"]
+    assert query("SELECT COUNT(*) FROM acuerdos") == [(1,)]
+
+
+async def test_changing_the_date_cancels_and_saves_one(verified, query):
+    first = await register(verified, "3_cuotas", 283.33, 3, in_days(1))
+    cancelled = await verified.cancel_payment_plan_logic()
+    assert cancelled == {"status": "ok", "anulado": "acuerdo", "acuerdo_id": first["acuerdo_id"]}
+    assert query("SELECT * FROM acuerdos") == []
+
+    await verified.propose_payment_plan_logic("3_cuotas", 283.33, 3, in_days(5), user_turn=3)
+    assert (await verified.confirm_payment_plan_logic(user_turn=4))["status"] == "ok"
+    assert query("SELECT fecha_primer_pago FROM acuerdos") == [(in_days(5),)]
+
+
+async def test_cancel_discards_a_pending_proposal(verified):
+    await verified.propose_payment_plan_logic("3_cuotas", 283.33, 3, in_days(1), user_turn=1)
+    assert await verified.cancel_payment_plan_logic() == {"status": "ok", "anulado": "propuesta"}
+    assert (await verified.confirm_payment_plan_logic(user_turn=2))["status"] == "error"
+
+
+async def test_cancel_without_agreement_is_an_error(verified):
+    assert (await verified.cancel_payment_plan_logic())["status"] == "error"
+
+
+async def test_cancel_only_touches_this_call(verified, query):
+    query(
+        "INSERT INTO acuerdos (deudor_id, tipo_plan, monto_cuota, num_cuotas, fecha_primer_pago) "
+        "VALUES ('deudor-001', 'promesa_pago', 850, 1, ?)",
+        (in_days(3),),
+    )
+    assert (await verified.cancel_payment_plan_logic())["status"] == "error"
+    assert query("SELECT COUNT(*) FROM acuerdos") == [(1,)]
+
+
+async def test_same_agreement_in_another_call_saves_once(verified, config, query):
     args = ("3_cuotas", 283.33, 3, in_days(1))
-    first = await verified.register_payment_plan_logic(*args)
-    second = await verified.register_payment_plan_logic(*args)
+    first = await register(verified, *args)
+    verified.session.agreement_id = None  # una llamada nueva
+    second = await register(verified, *args)
     assert second == {"status": "ok", "acuerdo_id": first["acuerdo_id"], "duplicate": True}
     assert query("SELECT COUNT(*) FROM acuerdos") == [(1,)]
 
 
-@known_bug("Los duplicados solo se detectan durante 10 segundos")
-async def test_register_payment_plan_twice_later_saves_once(verified, query):
+async def test_same_agreement_much_later_saves_once(verified, query):
     args = ("3_cuotas", 283.33, 3, in_days(1))
-    await verified.register_payment_plan_logic(*args)
+    await register(verified, *args)
     query("UPDATE acuerdos SET created_at = '2000-01-01T00:00:00'")
-    await verified.register_payment_plan_logic(*args)
+    verified.session.agreement_id = None
+    await register(verified, *args)
     assert query("SELECT COUNT(*) FROM acuerdos") == [(1,)]
 
 
-@known_bug("No se compara el monto de las cuotas con la deuda")
-async def test_register_payment_plan_rejects_amount_that_does_not_match_debt(verified):
-    result = await verified.register_payment_plan_logic("3_cuotas", 1.0, 3, in_days(1))
+@pytest.mark.parametrize(
+    ("plan", "amount", "installments", "right"),
+    [
+        pytest.param("3_cuotas", 200.0, 3, 283.33, id="cuotas de 200"),
+        pytest.param("3_cuotas", 240.83, 3, 283.33, id="cuotas con descuento"),
+        pytest.param("6_cuotas", 283.33, 6, 141.67, id="cuota de otro plan"),
+        pytest.param("promesa_pago", 722.5, 1, 850.0, id="promesa con descuento"),
+    ],
+)
+async def test_proposal_corrects_amounts_that_can_only_be_one(
+    verified, query, plan, amount, installments, right
+):
+    proposal = await verified.propose_payment_plan_logic(
+        plan, amount, installments, in_days(1), user_turn=1
+    )
+    assert proposal["status"] == "ok"
+    assert f"{right:.2f}" in proposal["resumen"]
+    assert f"{right:.2f}" in proposal["monto_corregido"]
+    await verified.confirm_payment_plan_logic(user_turn=2)
+    assert query("SELECT monto_cuota FROM acuerdos") == [(right,)]
+
+
+async def test_proposal_with_the_right_amount_is_not_flagged(verified):
+    proposal = await verified.propose_payment_plan_logic(
+        "3_cuotas", 283.33, 3, in_days(1), user_turn=1
+    )
+    assert "monto_corregido" not in proposal
+
+
+@pytest.mark.parametrize(
+    ("plan", "amount", "installments"),
+    [
+        pytest.param("pago_total", 850.0, 1, id="pago total sin descuento"),
+        pytest.param("pago_total", 765.0, 1, id="pago total con 10%"),
+        pytest.param("3_cuotas", 283.34, 3, id="cuota redondeada hacia arriba"),
+    ],
+)
+async def test_payment_plan_accepts_amounts_that_match_debt(
+    verified, plan, amount, installments
+):
+    result = await register(verified, plan, amount, installments, in_days(1))
+    assert result["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("plan", "amount", "installments", "hint"),
+    [
+        pytest.param("pago_total", 700.0, 1, "722.50", id="descuento mayor al máximo"),
+        pytest.param("pago_total", 900.0, 1, "850.00", id="más que la deuda"),
+    ],
+)
+async def test_payment_plan_error_gives_the_right_amount(
+    verified, query, plan, amount, installments, hint
+):
+    result = await register(verified, plan, amount, installments, in_days(1))
     assert result["status"] == "error"
+    assert hint in result["error"]
+    assert query("SELECT * FROM acuerdos") == []
 
 
-@known_bug("Se aceptan acuerdos con fecha pasada")
-async def test_register_payment_plan_rejects_past_date(verified):
-    result = await verified.register_payment_plan_logic("3_cuotas", 283.33, 3, in_days(-1))
+async def test_payment_plan_accepts_today(verified):
+    result = await register(verified, "3_cuotas", 283.33, 3, in_days(0))
+    assert result["status"] == "ok"
+
+
+async def test_payment_plan_rejects_past_date(verified):
+    result = await register(verified, "3_cuotas", 283.33, 3, in_days(-1))
     assert result["status"] == "error"
 
 
@@ -207,15 +387,54 @@ async def test_schedule_callback_rejects_non_iso_date(logic, query):
     assert query("SELECT * FROM callbacks") == []
 
 
-@known_bug("Se aceptan devoluciones de llamada en el pasado")
 async def test_schedule_callback_rejects_past_date(logic):
     assert (await logic.schedule_callback_logic(in_days(-1), "Evaluar"))["status"] == "error"
+
+
+async def test_schedule_callback_twice_later_saves_once(logic, query):
+    await logic.schedule_callback_logic(in_days(1), "Lo está evaluando")
+    query("UPDATE callbacks SET created_at = '2000-01-01T00:00:00'")
+    await logic.schedule_callback_logic(in_days(1), "Lo está evaluando")
+    assert query("SELECT COUNT(*) FROM callbacks") == [(1,)]
 
 
 # --- Derivación ---
 
 
-async def test_escalate_to_human_marks_session(logic):
+async def test_escalate_to_human_saves_the_reason(logic, query):
     result = await logic.escalate_to_human_logic("Menciona a su abogado")
-    assert result == {"status": "ok", "escalado": True, "motivo": "Menciona a su abogado"}
+    assert result["status"] == "ok"
+    assert result["escalado"] is True
     assert logic.session.escalated
+    assert query("SELECT id, deudor_id, motivo FROM derivaciones") == [
+        (result["derivacion_id"], "deudor-001", "Menciona a su abogado")
+    ]
+
+
+async def test_escalate_twice_saves_once(logic, query):
+    await logic.escalate_to_human_logic("Abogado")
+    second = await logic.escalate_to_human_logic("Abogado")
+    assert second["duplicate"] is True
+    assert query("SELECT COUNT(*) FROM derivaciones") == [(1,)]
+
+
+async def test_escalate_works_with_a_database_without_the_table(logic, query):
+    query("DROP TABLE derivaciones")
+    assert (await logic.escalate_to_human_logic("Abogado"))["status"] == "ok"
+    assert query("SELECT motivo FROM derivaciones") == [("Abogado",)]
+
+
+async def test_nothing_is_registered_after_escalating(verified, query):
+    await verified.propose_payment_plan_logic("3_cuotas", 283.33, 3, in_days(1), user_turn=1)
+    await verified.escalate_to_human_logic("Abogado")
+    results = [
+        await verified.confirm_payment_plan_logic(user_turn=2),
+        await verified.propose_payment_plan_logic("3_cuotas", 283.33, 3, in_days(1), user_turn=2),
+        await verified.cancel_payment_plan_logic(),
+        await verified.schedule_callback_logic(in_days(1), "Evaluar"),
+    ]
+    for result in results:
+        assert result["status"] == "error"
+        assert "derivó" in result["error"]
+    assert query("SELECT * FROM acuerdos") == []
+    assert query("SELECT * FROM callbacks") == []

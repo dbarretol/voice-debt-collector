@@ -73,6 +73,29 @@ def log_errors(label: str, model, provider: Provider) -> None:
     model.on("error", _on_error)
 
 
+class _ShortRetryWarnings(logging.Filter):
+    """Deja en una línea los avisos de reintento de LiveKit.
+
+    LiveKit escribe la traza completa en cada reintento («...; retrying»): unas
+    80 líneas por un 503. La causa y qué hacer ya las explica log_errors.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.exc_info and record.getMessage().endswith("; retrying"):
+            record.msg = f"{record.getMessage()}: {record.exc_info[1]}"
+            record.args = None
+            record.exc_info = None
+            record.exc_text = None
+        return True
+
+
+def shorten_retry_warnings() -> None:
+    """Instala el filtro en el logger de LiveKit. Se puede llamar varias veces."""
+    lk_logger = logging.getLogger("livekit.agents")
+    if not any(isinstance(f, _ShortRetryWarnings) for f in lk_logger.filters):
+        lk_logger.addFilter(_ShortRetryWarnings())
+
+
 class LLMMonitor:
     """Cuenta las peticiones de una llamada y explica en el log los errores del LLM."""
 

@@ -28,7 +28,7 @@ El flujo principal del agente es:
 flowchart TD
     A[Inicio de llamada] --> B[Solicitar 4 dígitos del DNI]
     B --> C[verify_identity]
-    C -->|ok| D[get_debt_info]
+    C -->|ok, con la deuda| D[Informar la deuda]
     C -->|fallo| B
     D --> E[Presentar opciones]
     E --> F[Descuento / cuotas / promesa / callback]
@@ -78,7 +78,9 @@ flowchart LR
 │   ├── prompt.py
 │   ├── session.py
 │   ├── tools_logic.py
+│   ├── dates.py
 │   ├── diagnostics.py
+│   ├── session_log.py
 │   ├── speech.py
 │   ├── config.yaml
 │   └── providers/
@@ -87,6 +89,7 @@ flowchart LR
 │       ├── google.py
 │       └── livekit.py
 ├── scripts/
+│   ├── reset_db.py
 │   └── voice_samples.py
 ├── docs/
 │   ├── pruebas-manuales.md
@@ -103,26 +106,30 @@ flowchart LR
 
 El agente expone estas herramientas al modelo:
 
-- `verify_identity`
-- `get_debt_info`
-- `calculate_discount`
-- `register_payment_plan`
+- `verify_identity`: si el DNI es correcto, devuelve también la deuda y el pago total con el descuento máximo. Así el agente responde tras el DNI con una petición menos al LLM.
+- `get_debt_info`: vuelve a leer la deuda.
+- `calculate_discount`: el pago total con otro porcentaje de descuento.
+- `propose_payment_plan`: valida el acuerdo y devuelve un resumen, sin registrarlo. En las cuotas y la promesa, si el monto no cuadra con la deuda, propone el correcto.
+- `confirm_payment_plan`: lo registra cuando el deudor lo confirma, en un turno posterior.
+- `cancel_payment_plan`: anula el acuerdo de la llamada, para cambiarlo.
 - `schedule_callback`
-- `escalate_to_human`
+- `escalate_to_human`: guarda el motivo en `derivaciones`, se despide con una frase fija y termina la llamada.
+- `end_call`: se despide con una frase fija y termina la llamada, cuando el deudor no necesita nada más.
 
 ---
 
 ## Reglas clave de negocio
 
 - No se revela información financiera sin verificación previa.
-- El descuento máximo es **15%**.
+- El descuento máximo es **15%**, solo en el pago total y si se paga en **7 días** como máximo.
 - Planes válidos:
   - `pago_total`
   - `3_cuotas`
   - `6_cuotas`
   - `promesa_pago`
 - La `promesa_pago` no puede superar **15 días**.
-- Si el deudor menciona temas legales, el caso se **escala inmediatamente**.
+- Un solo acuerdo por llamada. Se registra solo después de que el deudor responda a la propuesta; para cambiarlo, se anula y se propone otro.
+- Si el deudor menciona temas legales, el caso se **escala inmediatamente**. Después de derivar no se registra nada más.
 
 ---
 
@@ -181,15 +188,11 @@ uv sync
 
 ### 2) Inicializar la base de datos
 
-**PowerShell**
-```powershell
-Get-Content data\seed.sql | uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()"
+```bash
+uv run python scripts/reset_db.py
 ```
 
-**Linux / macOS / Git Bash**
-```bash
-uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()" < data/seed.sql
-```
+Crea `data/deudores.db` desde `data/seed.sql`. Si ya existe, la borra antes: sirve también para dejarla como al principio.
 
 ### 3) Configurar variables de entorno
 
@@ -226,6 +229,8 @@ Se elige con `google.llm.auth` en `src/config.yaml`. Si el modo elegido falla, e
 | Recomendado para | Desarrollo | Demo |
 
 La capa gratuita de la API key tiene límites por minuto y por día. Con `agent.preemptive_generation: false` se gastan menos peticiones.
+
+`agent.endpointing_min_delay` son los segundos de silencio que espera el agente antes de responder. Más bajo responde antes, pero puede cortar la frase si el texto del STT llega tarde.
 
 ### 6) Comprobar las conexiones
 
@@ -277,11 +282,13 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - `main.py` valida antes de iniciar las variables de LiveKit y las de los proveedores elegidos.
 - Si Gemini corta una respuesta, el agente se disculpa y repite la frase interrumpida. Si no responde, usa una frase fija.
 - Al terminar cada llamada, el log indica cuántas peticiones se hicieron al LLM.
+- El log incluye cada turno de la conversación con sus tiempos. Los números que dice el deudor se ocultan hasta verificar su identidad, y los dígitos del DNI nunca se escriben.
+- `main.py console` guarda además el log de la sesión en `logs/consola-AAAA-MM-DD_HH-MM-SS.log` (no se sube a Git).
+- El saludo es fijo, sin pasar por el LLM: sale al instante y no menciona la deuda.
 - Los montos se envían a la voz escritos con letras (`S/ 850.50` → «ochocientos cincuenta soles con cincuenta céntimos»), porque muchas voces los leen mal en cifras.
 - Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
 - La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
-- El saludo inicial usa streaming con `generate_reply()` para mejorar la experiencia de voz.
-- Se agregaron validaciones e idempotencia para evitar duplicados en acuerdos y callbacks.
+- Las reglas de negocio las aplica el código, no el prompt: tras 3 intentos fallidos se bloquea la verificación; los descuentos van de 0 al máximo configurado; el monto del acuerdo debe cuadrar con la deuda; no se aceptan fechas pasadas, y el mismo acuerdo o la misma llamada no se guardan dos veces.
 
 ---
 
