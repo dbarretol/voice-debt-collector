@@ -7,7 +7,13 @@ import pytest
 from livekit.agents import AgentSession
 
 import main
-from src.agent import ESCALATION_FAREWELL, UNVERIFIED_FAREWELL, CobranzaAgent, build_greeting
+from src.agent import (
+    CLOSING_FAREWELL,
+    ESCALATION_FAREWELL,
+    UNVERIFIED_FAREWELL,
+    CobranzaAgent,
+    build_greeting,
+)
 from src.dates import DIAS, MESES
 from src.prompt import build_system_prompt
 from src.providers.factory import get_providers
@@ -58,6 +64,7 @@ async def test_agent_exposes_its_tools(session, config):
         "cancel_payment_plan",
         "schedule_callback",
         "escalate_to_human",
+        "end_call",
     }
 
 
@@ -115,8 +122,8 @@ async def test_agreement_is_not_saved_without_the_debtor_answer(session, config,
     assert session.pending_plan is not None
 
 
-async def escalate(session, config, *replies: Reply, user_input: str):
-    """Conversa hasta que el agente deriva. Devuelve el LLM, lo que dijo y si se cerró."""
+async def talk_until_hang_up(session, config, *replies: Reply, user_input: str):
+    """Conversa hasta que el agente cuelga. Devuelve el LLM, lo que dijo y si se cerró."""
     fake = FakeLLM(*replies)
     closed = []
     async with AgentSession(llm=fake, userdata=session) as agent_session:
@@ -135,7 +142,7 @@ async def escalate(session, config, *replies: Reply, user_input: str):
 
 async def test_escalation_says_goodbye_and_ends_the_call(session, config, query):
     session.identity_verified = True
-    fake, said, closed = await escalate(
+    fake, said, closed = await talk_until_hang_up(
         session,
         config,
         Reply(tool="escalate_to_human", args={"motivo": "Menciona a su abogado"}),
@@ -149,7 +156,7 @@ async def test_escalation_says_goodbye_and_ends_the_call(session, config, query)
 
 async def test_escalation_after_failed_verification_says_why(session, config):
     session.identity_attempts = 3
-    _, said, closed = await escalate(
+    _, said, closed = await talk_until_hang_up(
         session,
         config,
         Reply(tool="escalate_to_human", args={"motivo": "Verificación fallida"}),
@@ -159,6 +166,33 @@ async def test_escalation_after_failed_verification_says_why(session, config):
     assert said[-1].startswith("No pude verificar su identidad.")
     assert "deuda" not in said[-1].lower()
     assert closed
+
+
+async def test_end_call_says_goodbye_and_ends_the_call(session, config, query):
+    session.identity_verified = True
+    fake, said, closed = await talk_until_hang_up(
+        session, config, Reply(tool="end_call"), user_input="No, nada más. Gracias."
+    )
+    assert said[-1] == CLOSING_FAREWELL
+    assert len(fake.requests) == 1
+    assert closed
+    assert session.call_ended
+    assert query("SELECT * FROM derivaciones") == []
+
+
+async def test_greeting_cannot_be_interrupted(session, config):
+    async with AgentSession(llm=FakeLLM(), userdata=session) as agent_session:
+        await agent_session.start(CobranzaAgent(session, config))
+        greeting = agent_session.current_speech
+        assert greeting is not None
+        assert not greeting.allow_interruptions
+        await greeting.wait_for_playout()
+
+
+def test_prompt_asks_before_hanging_up(session, config):
+    prompt = build_system_prompt(session, config["business"])
+    assert "pregunta si necesita algo más" in prompt
+    assert "invoca `end_call`" in prompt
 
 
 def test_prompt_includes_current_date_in_iso(session, config):
