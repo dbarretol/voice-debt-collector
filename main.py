@@ -165,6 +165,9 @@ async def entrypoint(ctx: JobContext) -> None:
             # v1-mini corre en local y sin costo. Sin fijar la versión, en modo dev
             # se usaría el modelo de LiveKit Cloud, que tiene un límite mensual.
             turn_detection=inference.TurnDetector(version="v1-mini"),
+            # Espera mínima tras la última palabra antes de cerrar el turno. Con la de
+            # LiveKit (0,3 s) el texto del STT llegaba a veces después de cerrarlo.
+            endpointing=dict(min_delay=config["agent"].get("endpointing_min_delay", 0.3)),
             interruption=dict(
                 enabled=True,
                 mode="adaptive",
@@ -193,7 +196,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
             if tool_name == "verify_identity":
                 if session.identity_verified:
-                    logger.info("Identidad verificada correctamente.")
+                    logger.info("Identidad verificada correctamente, con la deuda en la respuesta.")
                 elif session.identity_attempts >= 3:
                     logger.warning("Máximo de intentos de verificación alcanzado.")
             elif tool_name == "get_debt_info":
