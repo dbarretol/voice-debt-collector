@@ -22,7 +22,7 @@ Parte de la plantilla oficial [`agent-starter-react`](https://github.com/livekit
 
 - Node 24 o posterior: la lista de deudores se lee con `node:sqlite`.
 - La base de prueba creada (`uv run python scripts/reset_db.py`, desde la raíz).
-- pnpm 9. Si no lo tienes instalado, antepón `npx pnpm@9.15.9` a cada comando de `pnpm`.
+- pnpm 9: `npm install -g pnpm@9.15.9`. Node 26 ya no trae `corepack`. Sin instalarlo, se puede anteponer `npx pnpm@9.15.9` a cada comando.
 - El `.env` de la raíz del repo, con las claves de LiveKit. La página usa el mismo archivo que el agente.
 
 ## Uso
@@ -38,6 +38,12 @@ Los últimos 4 dígitos del DNI de cada deudor están en la sección [Deudores d
 `pnpm dev:all` arranca a la vez el agente (`uv run python main.py dev`, desde la raíz) y la página. Las líneas de cada uno salen con el prefijo `[agente]` o `[web]`. Ctrl+C cierra los dos. El log del agente se guarda en `logs/dev-AAAA-MM-DD_HH-MM-SS.log`, en la raíz.
 
 Para levantar solo la página, con el agente ya en marcha en otra terminal: `pnpm dev`.
+
+## Depurar
+
+- **Log del agente** (`logs/dev-…log`): el deudor que llegó de la página, cada expediente enviado, los turnos y las herramientas. Qué buscar está en la [guía de pruebas manuales](../docs/pruebas-manuales.md#2-cómo-hablar-con-el-agente).
+- **Terminal, líneas `[web]`:** `Token para deudor-00N en la sala cobranza_NNNNN` en cada llamada, y los errores del servidor de Next.js. No se guardan en archivo.
+- **Consola del navegador (F12):** errores de la página y de la conexión con LiveKit.
 
 ## Claves
 

@@ -53,6 +53,8 @@ export async function POST(req: Request) {
     canSubscribe: true,
   };
   token.addGrant(grant);
+  // Sale en la terminal con el prefijo [web]; el log del agente registra la misma sala.
+  console.info(`Token para ${deudorId} en la sala ${roomName}`);
 
   return NextResponse.json(
     { serverUrl: LIVEKIT_URL, participantToken: await token.toJwt() },
