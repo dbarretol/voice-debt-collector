@@ -35,7 +35,12 @@ from src.diagnostics import (
     missing_env_problem,
     shorten_retry_warnings,
 )
-from src.expediente import EXPEDIENTE_ATTRIBUTE, build_expediente, chosen_debtor
+from src.expediente import (
+    EXPEDIENTE_ATTRIBUTE,
+    build_expediente,
+    chosen_debtor,
+    describe_expediente,
+)
 from src.providers.factory import get_providers
 from src.session import CallSession
 from src.session_log import describe_turn, open_session_log
@@ -151,7 +156,12 @@ async def entrypoint(ctx: JobContext) -> None:
     if not CONSOLE_MODE:
         # La página web manda el deudor elegido como atributo de quien llama.
         participant = await ctx.wait_for_participant()
-        deudor_id = chosen_debtor(participant.attributes, deudor_id)
+        chosen = chosen_debtor(participant.attributes, "")
+        if chosen:
+            logger.info("Deudor elegido en la página: %s", chosen)
+            deudor_id = chosen
+        else:
+            logger.info("La sala no trae deudor elegido: se usa %s", deudor_id)
     session = CallSession()
 
     # Crear STT, TTS y LLM en paralelo con la consulta del deudor: las credenciales
@@ -221,9 +231,12 @@ async def entrypoint(ctx: JobContext) -> None:
     pending_updates: set[asyncio.Task] = set()
 
     async def _publish_expediente() -> None:
-        expediente = json.dumps(build_expediente(session, max_discount), ensure_ascii=False)
+        expediente = build_expediente(session, max_discount)
         try:
-            await ctx.room.local_participant.set_attributes({EXPEDIENTE_ATTRIBUTE: expediente})
+            await ctx.room.local_participant.set_attributes(
+                {EXPEDIENTE_ATTRIBUTE: json.dumps(expediente, ensure_ascii=False)}
+            )
+            logger.info("Expediente enviado a la página: %s", describe_expediente(expediente))
         except Exception as e:
             logger.warning("No se pudo enviar el expediente a la página: %s", e)
 
@@ -272,6 +285,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 dict(item.metrics or {}),
                 verified=session.identity_verified,
                 dni=(session.deudor_data or {}).get("dni"),
+                interrupted=getattr(item, "interrupted", False),
             )
         )
 
