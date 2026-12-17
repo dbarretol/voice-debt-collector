@@ -47,7 +47,6 @@ export function TileLayout({ isChatOpen, audioVisualizer }: TileLayoutProps) {
                 animate={{ scale: isChatOpen ? 0.2 : 1 }}
                 transition={{ ...ANIMATION_TRANSITION, delay: animationDelay }}
                 config={audioVisualizer}
-                isChatOpen={isChatOpen}
                 className={cn(
                   'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2',
                   'bg-background rounded-[50px] border border-transparent transition-[border,drop-shadow]',
