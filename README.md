@@ -133,11 +133,24 @@ Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (
    |---|---|
    | Consola, con voz | `uv run python main.py console --log-level info` |
    | Consola, escribiendo | `uv run python main.py console --text --log-level info` |
+   | Página web | `cd frontend && pnpm install && pnpm dev:all` y abrir http://localhost:3000 (ver [`frontend/README.md`](frontend/README.md)) |
    | LiveKit Cloud | `uv run python main.py dev` y abrir el [Playground](https://agents-playground.livekit.io) con el mismo proyecto |
 
    Con voz, mejor con auriculares: si el micrófono capta al agente, este puede interrumpirse solo. Para salir de la consola, Ctrl+C.
 
-El deudor de la llamada se elige con `agent.demo_debtor_id` en `src/config.yaml`. La [guía de pruebas manuales](docs/pruebas-manuales.md) tiene los 5 deudores, con su DNI, y casos para probar.
+En la página web el deudor se elige de una lista. En la consola y el Playground, con `agent.demo_debtor_id` en `src/config.yaml`. La [guía de pruebas manuales](docs/pruebas-manuales.md) tiene casos para probar.
+
+### Deudores de prueba
+
+Son ficticios y están en `data/seed.sql`. El agente pide los últimos 4 dígitos del DNI antes de hablar de la deuda.
+
+| Id | Nombre | DNI (últimos 4) | Deuda | Mora |
+|---|---|---|---|---|
+| `deudor-001` | Carlos Mendoza | 4821 | S/ 850.00 | 15 días |
+| `deudor-002` | Ana Quispe | 3374 | S/ 3,200.50 | 45 días |
+| `deudor-003` | Roberto Flores | 9102 | S/ 12,750.00 | 90 días |
+| `deudor-004` | María Villanueva | 6659 | S/ 450.75 | 7 días |
+| `deudor-005` | Jorge Castillo | 2287 | S/ 28,000.00 | 180 días |
 
 ---
 
@@ -182,7 +195,7 @@ Los tiempos se midieron con `gemini-3.5-flash-lite`, el modelo por defecto.
 
 ```yaml
 agent:
-  demo_debtor_id: "deudor-001"   # deudor de la llamada: deudor-001 a deudor-005
+  demo_debtor_id: "deudor-001"   # deudor de la consola y el Playground: deudor-001 a deudor-005
   preemptive_generation: false   # true responde antes, pero gasta más peticiones
   endpointing_min_delay: 0.6     # segundos de silencio antes de responder
 
@@ -244,12 +257,14 @@ Gemini no escribe en la base de datos: usa estas herramientas, que validan cada 
 │   ├── prompt.py            # instrucciones para Gemini, con la fecha y las reglas
 │   ├── tools_logic.py       # reglas de negocio y acceso a la base
 │   ├── session.py           # estado de la llamada
+│   ├── expediente.py        # lo que la página muestra de la llamada
 │   ├── dates.py             # fechas en español
 │   ├── speech.py            # montos escritos con letras para la voz
 │   ├── session_log.py       # log de cada sesión de consola
 │   ├── diagnostics.py       # comprobador de conexiones
 │   ├── config.yaml          # configuración
 │   └── providers/           # STT, TTS y LLM de cada proveedor
+├── frontend/                # página web (Next.js): elegir deudor, llamada y constancia
 ├── scripts/
 │   ├── reset_db.py          # crea la base de prueba
 │   └── voice_samples.py     # genera las muestras de voz

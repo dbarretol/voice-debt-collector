@@ -15,7 +15,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
    ```bash
    uv run python scripts/reset_db.py
    ```
-3. Elegir el deudor con `agent.demo_debtor_id` en `src/config.yaml`.
+3. Elegir el deudor: en la página web, de la lista; en la consola y el Playground, con `agent.demo_debtor_id` en `src/config.yaml`. Los DNI están en la sección «Deudores de prueba» del README.
 
 ### Deudores de prueba
 
