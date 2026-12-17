@@ -1,259 +1,265 @@
-# Agente de Cobranzas por Voz
+# Agente de cobranzas por voz
 
-Agente conversacional de voz para gestión de cobranzas construido con **LiveKit Agents**, **Gemini** y **SQLite**. La voz puede ser de **LiveKit Inference** o de **Google Cloud**.
+Agente de voz que llama a un deudor, verifica su identidad y negocia con él un acuerdo de pago, en español. Está construido con [LiveKit Agents](https://docs.livekit.io/agents/), [Gemini](https://ai.google.dev/gemini-api/docs) y SQLite.
 
-Valida la identidad del deudor antes de revelar deuda, ofrece opciones de regularización y permite:
+Es una demo: el banco (AnonyBank) y los deudores son ficticios.
 
-- consultar deuda,
-- calcular descuentos,
-- registrar acuerdos,
-- programar callbacks,
-- escalar a un agente humano.
+**Versión actual:** `0.1.0`. Funciona por la consola o con el Playground de LiveKit Cloud.
 
----
+## Contenido
 
-## Qué hace
-
-El flujo principal del agente es:
-
-1. saluda al cliente,
-2. solicita los últimos 4 dígitos del DNI,
-3. verifica la identidad y, si es correcta, recibe la deuda,
-4. informa la deuda,
-5. presenta opciones de pago,
-6. propone el acuerdo, lo registra cuando el deudor lo confirma, o agenda una devolución de llamada,
-7. escala a humano si detecta riesgo legal,
-8. cuelga cuando el deudor no necesita nada más.
-
-```mermaid
-flowchart TD
-    A[Inicio de llamada] --> B[Solicitar 4 dígitos del DNI]
-    B --> C[verify_identity]
-    C -->|ok, con la deuda| D[Informar la deuda]
-    C -->|fallo| B
-    D --> E[Presentar opciones]
-    E --> F[Descuento / cuotas / promesa / callback]
-    E --> G[Escalado legal]
-    F --> H[end_call]
-```
+- [Ejemplo de llamada](#ejemplo-de-llamada)
+- [Cómo funciona](#cómo-funciona)
+- [Inicio rápido](#inicio-rápido)
+- [Configuración](#configuración)
+- [Reglas de negocio](#reglas-de-negocio)
+- [Herramientas del agente](#herramientas-del-agente)
+- [Estructura del proyecto](#estructura-del-proyecto)
+- [Pruebas](#pruebas)
+- [Problemas frecuentes](#problemas-frecuentes)
+- [Notas técnicas](#notas-técnicas)
+- [Referencias](#referencias)
 
 ---
 
-## Arquitectura
+## Ejemplo de llamada
 
-El sistema está dividido en módulos simples:
+Una llamada típica con el deudor de prueba `deudor-001`, resumida:
 
-- **`main.py`**: entrypoint del worker de LiveKit.
-- **`src/agent.py`**: define `CobranzaAgent` y expone las tools al LLM.
-- **`src/prompt.py`**: construye el system prompt dinámico.
-- **`src/session.py`**: mantiene el estado de la llamada.
-- **`src/tools_logic.py`**: implementa reglas de negocio y persistencia.
-- **`src/providers/`**: crea STT, TTS y LLM con patrón Factory. Cada uno se elige por separado.
-- **`src/speech.py`**: escribe los montos con letras antes de enviarlos a la voz.
-- **`src/diagnostics.py`**: comprueba la conexión a STT, LLM y TTS, y explica sus errores.
-- **`src/config.yaml`**: configuración del agente, modelos y negocio.
+> **Agente:** Buenas tardes, Carlos Mendoza. Le saluda el asistente virtual de AnonyBank. Para verificar su identidad, ¿me indica los últimos 4 dígitos de su DNI?<br>
+> **Deudor:** Cuatro, ocho, dos, uno.<br>
+> **Agente:** Gracias, Carlos. Su deuda es de ochocientos cincuenta soles. Puede pagarla completa con hasta un 15 % de descuento, en 3 o 6 cuotas, o con una promesa de pago. ¿Cuál le conviene?<br>
+> **Deudor:** Prefiero seis cuotas, empezando el domingo.<br>
+> **Agente:** Serían 6 cuotas de ciento cuarenta y un soles con sesenta y siete céntimos, la primera el domingo 20 de diciembre. ¿Me confirma este acuerdo?<br>
+> **Deudor:** Sí, confirmo.<br>
+> **Agente:** Listo, su acuerdo quedó registrado. ¿Hay algo más en lo que pueda ayudarle?<br>
+> **Deudor:** No, adiós.<br>
+> **Agente:** Gracias por su tiempo. Hasta luego.
+
+El saludo no menciona la deuda: eso solo pasa tras verificar la identidad. Si el deudor menciona a un abogado o una demanda, el agente deriva la llamada a un asesor humano.
+
+---
+
+## Cómo funciona
+
+### Componentes
+
+El deudor habla; el STT pasa su voz a texto, Gemini decide qué responder y qué herramienta usar, y el TTS convierte la respuesta en voz. Las reglas de negocio no dependen de Gemini: las aplican las herramientas, en el código.
 
 ```mermaid
 flowchart LR
-    A[LiveKit Worker<br/>main.py] --> B[AgentSession]
-    B --> C[CobranzaAgent]
-    C --> D[Prompt dinámico]
-    C --> E[Tools]
-    E --> F[Tools Logic]
-    F --> G[CallSession]
-    F --> H[(SQLite)]
-    A --> I[Providers Factory]
-    I --> J[STT]
-    I --> K[TTS]
-    I --> L[LLM]
+    D((Deudor)) -- voz --> STT
+    subgraph Agente["Agente (LiveKit Agents)"]
+        STT[STT<br/>voz a texto] --> LLM[Gemini<br/>conversación]
+        LLM --> TTS[TTS<br/>texto a voz]
+        LLM <--> H[Herramientas<br/>reglas de negocio]
+    end
+    TTS -- voz --> D
+    H <--> DB[(SQLite<br/>deudores y acuerdos)]
+```
+
+STT y TTS pueden ser de **LiveKit Inference** o de **Google Cloud**; Gemini se usa con **API key** o con **Vertex AI**. Cada uno se elige en `src/config.yaml`.
+
+### Flujo de la llamada
+
+```mermaid
+flowchart TD
+    A[Saludo fijo:<br/>pide los 4 últimos dígitos del DNI] --> B{¿DNI correcto?}
+    B -- No, menos de 3 intentos --> A
+    B -- No, 3 intentos --> X[Deriva a un asesor<br/>y termina la llamada]
+    B -- Sí --> C[Informa la deuda<br/>y las opciones de pago]
+    C --> E[El deudor elige opción y fecha]
+    E --> F[El agente propone el acuerdo<br/>y lee el resumen]
+    F -- El deudor confirma --> G[(Acuerdo registrado)]
+    F -- Cambia de opinión --> E
+    G --> H{¿Algo más?}
+    H -- Cambia de opinión --> E
+    H -- No --> Z[Despedida y fin de la llamada]
+    C -. Menciona abogado o demanda .-> X
+    C -. Pide que lo llamen otro día .-> CB[(Llamada programada)]
+```
+
+### Cómo se registra un acuerdo
+
+Un acuerdo se guarda en dos pasos, para que Gemini no lo registre sin la respuesta del deudor: la propuesta no guarda nada, y la confirmación solo se acepta en un turno posterior.
+
+```mermaid
+sequenceDiagram
+    actor D as Deudor
+    participant G as Gemini
+    participant H as Herramientas
+    participant DB as SQLite
+    D->>G: «Seis cuotas, desde el domingo»
+    G->>H: propose_payment_plan(6_cuotas, 141.67, 6, 2026-12-20)
+    H-->>G: Resumen (corrige el monto si no cuadra)
+    G->>D: «Serían 6 cuotas de… ¿Me lo confirma?»
+    D->>G: «Sí, confirmo»
+    G->>H: confirm_payment_plan()
+    H->>DB: Guarda el acuerdo
+    H-->>G: Acuerdo registrado
+    G->>D: «Listo. ¿Algo más?»
 ```
 
 ---
 
-## Estructura del proyecto
+## Inicio rápido
 
-```bash
-.
-├── main.py
-├── src/
-│   ├── agent.py
-│   ├── prompt.py
-│   ├── session.py
-│   ├── tools_logic.py
-│   ├── dates.py
-│   ├── diagnostics.py
-│   ├── session_log.py
-│   ├── speech.py
-│   ├── config.yaml
-│   └── providers/
-│       ├── base.py
-│       ├── factory.py
-│       ├── google.py
-│       └── livekit.py
-├── scripts/
-│   ├── reset_db.py
-│   └── voice_samples.py
-├── docs/
-│   ├── pruebas-manuales.md
-│   └── voces/
-├── tests/
-└── data/
-    ├── deudores.db
-    └── seed.sql
-```
+### Requisitos
 
----
+- Python 3.12 o superior y [uv](https://docs.astral.sh/uv/).
+- Una cuenta de [LiveKit Cloud](https://cloud.livekit.io): su plan gratuito incluye la voz de LiveKit Inference.
+- Una API key de Gemini, creada en [AI Studio](https://aistudio.google.com/apikey). La capa gratuita basta para probar.
 
-## Tools disponibles
+Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (ver [Configuración](#configuración)).
 
-El agente expone estas herramientas al modelo:
+### Pasos
 
-- `verify_identity`: si el DNI es correcto, devuelve también la deuda y el pago total con el descuento máximo. Así el agente responde tras el DNI con una petición menos al LLM.
-- `get_debt_info`: vuelve a leer la deuda.
-- `calculate_discount`: el pago total con otro porcentaje de descuento.
-- `propose_payment_plan`: valida el acuerdo y devuelve un resumen, sin registrarlo. En las cuotas y la promesa, si el monto no cuadra con la deuda, propone el correcto.
-- `confirm_payment_plan`: lo registra cuando el deudor lo confirma, en un turno posterior.
-- `cancel_payment_plan`: anula el acuerdo de la llamada, para cambiarlo.
-- `schedule_callback`: programa una llamada para otro día, cuando el deudor la pide para decidir. Las promesas de pago van como acuerdo.
-- `escalate_to_human`: guarda el motivo en `derivaciones`, se despide con una frase fija y termina la llamada.
-- `end_call`: se despide con una frase fija y termina la llamada, cuando el deudor no necesita nada más.
+1. **Instalar las dependencias:**
+   ```bash
+   uv sync
+   ```
+2. **Crear la base de datos** de prueba (`data/deudores.db`, con 5 deudores ficticios). Se puede repetir para dejarla como al principio:
+   ```bash
+   uv run python scripts/reset_db.py
+   ```
+3. **Configurar las claves:** copiar `.env.example` como `.env` y completar `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` y `GOOGLE_API_KEY`.
+4. **Comprobar las conexiones.** Hace una petición mínima a STT, Gemini y TTS y, si algo falla, dice la causa y cómo corregirla:
+   ```bash
+   uv run python -m src.diagnostics
+   ```
+5. **Hablar con el agente:**
 
----
+   | Vía | Comando |
+   |---|---|
+   | Consola, con voz | `uv run python main.py console --log-level info` |
+   | Consola, escribiendo | `uv run python main.py console --text --log-level info` |
+   | LiveKit Cloud | `uv run python main.py dev` y abrir el [Playground](https://agents-playground.livekit.io) con el mismo proyecto |
 
-## Reglas clave de negocio
+   Con voz, mejor con auriculares: si el micrófono capta al agente, este puede interrumpirse solo. Para salir de la consola, Ctrl+C.
 
-- No se revela información financiera sin verificación previa.
-- El descuento máximo es **15%**, solo en el pago total y si se paga en **7 días** como máximo.
-- Planes válidos:
-  - `pago_total`
-  - `3_cuotas`
-  - `6_cuotas`
-  - `promesa_pago`
-- La `promesa_pago` no puede superar **15 días**.
-- Un solo acuerdo por llamada. Se registra solo después de que el deudor responda a la propuesta; para cambiarlo, se anula y se propone otro.
-- Si el deudor menciona temas legales, el caso se **escala inmediatamente**. Después de derivar no se registra nada más.
+El deudor de la llamada se elige con `agent.demo_debtor_id` en `src/config.yaml`. La [guía de pruebas manuales](docs/pruebas-manuales.md) tiene los 5 deudores, con su DNI, y casos para probar.
 
 ---
 
 ## Configuración
 
-La configuración principal vive en `src/config.yaml`.
+Todo se configura en `src/config.yaml`; las claves van en `.env`.
 
-Ejemplo:
+### Voz
 
-```yaml
-agent:
-  name: "agente-cobranzas"
-  language: "es-419"
-  demo_debtor_id: "deudor-001"
-  preemptive_generation: false
-  endpointing_min_delay: 0.6
+Se elige con `providers.stt` y `providers.tts`, por separado. Si el proveedor elegido falla, el agente no cambia a otro por su cuenta.
 
-providers:
-  stt: "livekit"    # livekit | google
-  tts: "livekit"    # livekit | google
-  llm: "google"     # google
-
-livekit:
-  stt:
-    model: "deepgram/nova-3"
-    language: "es-419"
-  tts:
-    model: "inworld/inworld-tts-2"
-    voice: "Diego"
-    language: "es"
-
-google:
-  llm:
-    auth: "api_key"   # api_key | vertex
-    api_key:
-      model: "gemini-3.5-flash-lite"
-    vertex:
-      model: "gemini-3.5-flash-lite"
-      location: "global"
-
-business:
-  max_discount_percent: 15.0
-  promise_max_days: 15
-  discount_payment_max_days: 7
-
-database:
-  path: "data/deudores.db"
-```
-
----
-
-## Cómo ejecutar
-
-### 1) Instalar dependencias
-
-```bash
-uv sync
-```
-
-### 2) Inicializar la base de datos
-
-```bash
-uv run python scripts/reset_db.py
-```
-
-Crea `data/deudores.db` desde `data/seed.sql`. Si ya existe, la borra antes: sirve también para dejarla como al principio.
-
-### 3) Configurar variables de entorno
-
-Copiar `.env.example` como `.env` y completar las tres variables de LiveKit. Las de Google dependen de los pasos 4 y 5.
-
-### 4) Elegir la voz
-
-Se elige con `providers.stt` y `providers.tts` en `src/config.yaml`, por separado. Si el proveedor elegido falla, el agente no cambia a otro por su cuenta.
-
-| | `livekit` | `google` |
+| | `livekit` (por defecto) | `google` |
 |---|---|---|
-| Credenciales | Las de LiveKit del paso 3 | Una sesión de Google Cloud (ADC) |
-| Límite | Créditos mensuales de LiveKit Inference. Al agotarse, las peticiones fallan | Facturación del proyecto |
+| Credenciales | Las de LiveKit de `.env` | Una sesión de Google Cloud (ADC) |
+| Costo | Créditos mensuales de LiveKit Inference; al agotarse, las peticiones fallan | Facturación del proyecto de Google Cloud |
 | Modelo y voz | Sección `livekit` | Sección `google` |
 
-Por defecto, `livekit` con la voz Diego. Para elegir otra, hay [muestras de cada voz](docs/voces/README.md) con su configuración.
+La voz por defecto es Diego, de Inworld. Hay [muestras de otras voces](docs/voces/README.md) con su configuración.
 
-Con `livekit` no hay que preparar nada más. Con `google` hace falta un proyecto con facturación:
+Para la voz de Google hace falta un proyecto con facturación:
 
-```powershell
+```bash
 gcloud services enable speech.googleapis.com texttospeech.googleapis.com --project TU_PROYECTO
 gcloud auth application-default login
 gcloud auth application-default set-quota-project TU_PROYECTO
 ```
 
-### 5) Elegir la conexión a Gemini
+### Gemini
 
-Se elige con `google.llm.auth` en `src/config.yaml`. Si el modo elegido falla, el agente no cambia al otro por su cuenta.
+Se elige con `google.llm.auth`. Si el modo elegido falla, el agente no cambia al otro por su cuenta.
 
-| | `api_key` | `vertex` |
+| | `api_key` (por defecto) | `vertex` |
 |---|---|---|
-| En `.env` | `GOOGLE_API_KEY`, creada en [AI Studio](https://aistudio.google.com/apikey) | `GOOGLE_CLOUD_PROJECT` |
-| Además | Nada | La sesión de Google Cloud (ADC) del paso 4 y `gcloud services enable aiplatform.googleapis.com --project TU_PROYECTO` |
-| Recomendado para | Desarrollo | Demo |
+| En `.env` | `GOOGLE_API_KEY` | `GOOGLE_CLOUD_PROJECT` |
+| Además | Nada | La sesión de Google Cloud (ADC) de arriba y `gcloud services enable aiplatform.googleapis.com --project TU_PROYECTO` |
+| Tiempo hasta que empieza a responder | De 5 a 7,5 s en horas de carga, con la capa gratuita | De 1 a 1,2 s |
+| Para | Desarrollo, sin costo | Demo, con costo bajo |
 
-La capa gratuita de la API key tiene límites por minuto y por día. Con `agent.preemptive_generation: false` se gastan menos peticiones.
+Los tiempos se midieron con `gemini-3.5-flash-lite`, el modelo por defecto.
 
-`agent.endpointing_min_delay` son los segundos de silencio que espera el agente antes de responder. Más bajo responde antes, pero puede cortar la frase si el texto del STT llega tarde.
+### Otras opciones
 
-### 6) Comprobar las conexiones
+```yaml
+agent:
+  demo_debtor_id: "deudor-001"   # deudor de la llamada: deudor-001 a deudor-005
+  preemptive_generation: false   # true responde antes, pero gasta más peticiones
+  endpointing_min_delay: 0.6     # segundos de silencio antes de responder
 
-```bash
-uv run python -m src.diagnostics
+business:
+  max_discount_percent: 15.0     # descuento máximo del pago total
+  discount_payment_max_days: 7   # días para pagar con descuento
+  promise_max_days: 15           # plazo máximo de la promesa de pago
+
+database:
+  path: "data/deudores.db"
 ```
 
-Hace una petición mínima de STT, LLM y TTS con los proveedores elegidos, sin iniciar el agente. Si algo falla, indica la causa y cómo corregirla. Con voz de LiveKit confirma que responde, pero no cuántos créditos quedan.
+Con un `endpointing_min_delay` más bajo el agente responde antes, pero puede cortar al deudor si el texto del STT llega tarde.
 
-### 7) Ejecutar el agente
+---
 
-| Vía | Comando |
+## Reglas de negocio
+
+- No se dice nada de la deuda hasta verificar la identidad. Tras 3 DNI equivocados se bloquea la verificación y se deriva la llamada.
+- Opciones de pago:
+
+  | Plan | Monto | Plazo |
+  |---|---|---|
+  | `pago_total` | La deuda, con hasta 15 % de descuento | Para el descuento, 7 días como máximo |
+  | `3_cuotas` / `6_cuotas` | La deuda en partes iguales, sin intereses ni descuento | La primera cuota, en la fecha que elija el deudor |
+  | `promesa_pago` | La deuda completa, sin descuento | 15 días como máximo |
+
+- No se aceptan fechas pasadas. En las cuotas y la promesa, si el monto pedido no cuadra con la deuda, se propone el correcto.
+- Un solo acuerdo por llamada. Se registra solo cuando el deudor confirma la propuesta; para cambiarlo, se anula y se propone otro.
+- Si el deudor menciona un abogado, una demanda u otra acción legal, la llamada se deriva de inmediato. Después no se registra nada más.
+
+---
+
+## Herramientas del agente
+
+Gemini no escribe en la base de datos: usa estas herramientas, que validan cada regla.
+
+| Herramienta | Qué hace |
 |---|---|
-| Consola, con voz | `uv run python main.py console --log-level info` |
-| Consola, escribiendo | `uv run python main.py console --text --log-level info` |
-| LiveKit Cloud (Playground) | `uv run python main.py dev` |
+| `verify_identity` | Verifica los 4 últimos dígitos del DNI. Si son correctos, devuelve también la deuda y el pago total con el descuento máximo. |
+| `get_debt_info` | Vuelve a leer la deuda. |
+| `calculate_discount` | Calcula el pago total con otro porcentaje de descuento. |
+| `propose_payment_plan` | Valida el acuerdo y devuelve un resumen para leérselo al deudor. No lo registra. |
+| `confirm_payment_plan` | Registra el acuerdo propuesto, solo en un turno posterior a la propuesta. |
+| `cancel_payment_plan` | Anula el acuerdo de la llamada, propuesto o registrado. |
+| `schedule_callback` | Programa una llamada para otro día, cuando el deudor la pide para decidir. |
+| `escalate_to_human` | Guarda el motivo en `derivaciones`, se despide con una frase fija y termina la llamada. |
+| `end_call` | Se despide con una frase fija y termina la llamada, cuando el deudor no necesita nada más. |
 
-La consola usa el micrófono y los altavoces del equipo, y guarda el log de cada sesión en `logs/`. Detalles en la [pauta de pruebas manuales](docs/pruebas-manuales.md#2-cómo-hablar-con-el-agente).
+---
+
+## Estructura del proyecto
+
+```text
+.
+├── main.py                  # arranca el agente (consola o LiveKit Cloud)
+├── src/
+│   ├── agent.py             # el agente y sus herramientas
+│   ├── prompt.py            # instrucciones para Gemini, con la fecha y las reglas
+│   ├── tools_logic.py       # reglas de negocio y acceso a la base
+│   ├── session.py           # estado de la llamada
+│   ├── dates.py             # fechas en español
+│   ├── speech.py            # montos escritos con letras para la voz
+│   ├── session_log.py       # log de cada sesión de consola
+│   ├── diagnostics.py       # comprobador de conexiones
+│   ├── config.yaml          # configuración
+│   └── providers/           # STT, TTS y LLM de cada proveedor
+├── scripts/
+│   ├── reset_db.py          # crea la base de prueba
+│   └── voice_samples.py     # genera las muestras de voz
+├── data/
+│   └── seed.sql             # tablas y deudores ficticios (la base se genera)
+├── docs/
+│   ├── pruebas-manuales.md  # cómo probar el agente hablando con él
+│   └── voces/               # muestras de cada voz
+└── tests/                   # pruebas automáticas
+```
 
 ---
 
@@ -263,9 +269,9 @@ La consola usa el micrófono y los altavoces del equipo, y guarda el log de cada
 uv run pytest
 ```
 
-Usan un LLM simulado y una base de datos temporal: no necesitan credenciales, red ni `data/deudores.db`.
+Usan un LLM simulado y una base de datos temporal: no necesitan claves, red ni `data/deudores.db`. Cubren cada regla de negocio y el comportamiento del agente cuando Gemini falla.
 
-Para probar el agente hablando con él, sigue la [pauta de pruebas manuales](docs/pruebas-manuales.md). Sus fallos conocidos están en la [sección 4](docs/pruebas-manuales.md#4-fallos-conocidos).
+Para probar cómo conversa, cómo suena y si entiende lo que se le dice, está la [guía de pruebas manuales](docs/pruebas-manuales.md), con casos y sus resultados esperados. Sus [fallos conocidos](docs/pruebas-manuales.md#4-fallos-conocidos) son menores.
 
 ---
 
@@ -273,38 +279,33 @@ Para probar el agente hablando con él, sigue la [pauta de pruebas manuales](doc
 
 Para la mayoría de errores de configuración, `uv run python -m src.diagnostics` indica la causa y cómo corregirla. Además:
 
-- **El agente no encuentra al deudor en el Playground de LiveKit.** El Playground crea salas con nombres al azar. Por eso el deudor se fija con `agent.demo_debtor_id` en `src/config.yaml` (`deudor-001` a `deudor-005`).
-- **STT de Google: idioma o modelo no admitido.** `latest_long` y `latest_short` no admiten `es-419`: usar `chirp_2` o `chirp_3`. Estos modelos son regionales y no existen en `global`, así que `google.stt_location` debe ser una región, por ejemplo `us-central1`.
-- **TTS de Google: «only Chirp 3: HD voices are supported for streaming synthesis».** El agente sintetiza en streaming, y eso solo lo admiten las voces Chirp 3 HD (`es-US-Chirp3-HD-*`). Las de Gemini TTS no sirven aquí.
-- **Gemini: modelo no encontrado (404) aunque aparece en la lista.** Algunos modelos en vista previa se listan pero el proyecto no tiene acceso. Usar un modelo estable.
+- **El agente no encuentra al deudor en el Playground.** El Playground crea salas con nombres al azar; por eso el deudor se fija con `agent.demo_debtor_id`.
+- **El agente tarda mucho en responder.** Con la API key gratuita es normal en horas de carga. Con `auth: vertex` responde en 2 a 5 s.
+- **STT de Google: idioma o modelo no admitido.** `latest_long` y `latest_short` no admiten `es-419`: usar `chirp_2` o `chirp_3`. Son modelos regionales, así que `google.stt_location` debe ser una región, por ejemplo `us-central1`.
+- **TTS de Google: «only Chirp 3: HD voices are supported for streaming synthesis».** El agente sintetiza en streaming, y eso solo lo admiten las voces Chirp 3 HD (`es-US-Chirp3-HD-*`).
+- **Gemini: modelo no encontrado (404) aunque aparece en la lista.** Algunos modelos en vista previa se listan, pero el proyecto no tiene acceso. Usar un modelo estable.
 
 ---
 
 ## Notas técnicas
 
-- `main.py` valida antes de iniciar las variables de LiveKit y las de los proveedores elegidos.
-- Si Gemini corta una respuesta, el agente se disculpa y repite la frase interrumpida. Si no responde, usa una frase fija.
-- Al terminar cada llamada, el log indica cuántas peticiones se hicieron al LLM.
-- El log incluye cada turno de la conversación con sus tiempos. Los números que dice el deudor se ocultan hasta verificar su identidad, y los dígitos del DNI nunca se escriben.
-- `main.py console` guarda además el log de la sesión en `logs/consola-AAAA-MM-DD_HH-MM-SS.log` (no se sube a Git).
-- El saludo es fijo, sin pasar por el LLM: sale al instante y no menciona la deuda.
-- Los montos se envían a la voz escritos con letras (`S/ 850.50` → «ochocientos cincuenta soles con cincuenta céntimos»), porque muchas voces los leen mal en cifras.
-- Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
-- La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
-- Las reglas de negocio las aplica el código, no el prompt: tras 3 intentos fallidos se bloquea la verificación; los descuentos van de 0 al máximo configurado; en las cuotas y la promesa el monto se corrige para que cuadre con la deuda; no se aceptan fechas pasadas; el acuerdo se registra solo en un turno posterior a la propuesta, y el mismo acuerdo o la misma llamada no se guardan dos veces.
-- Al derivar o al terminar con `end_call`, el agente dice una despedida fija y cierra la sesión. En el Playground sale de la sala; en la consola apaga el micrófono y el altavoz.
-- Con `auth: vertex`, Gemini empieza a responder en 1 a 1,2 s; con la API key gratuita, en 5 a 7,5 s en horas de carga, con algún timeout (medido el 2026-12-17).
+- **Saludo fijo:** lo escribe el código, no Gemini. Sale al instante, no se puede interrumpir y no menciona la deuda.
+- **Montos:** se envían a la voz escritos con letras (`S/ 850.50` → «ochocientos cincuenta soles con cincuenta céntimos»), porque muchas voces los leen mal en cifras.
+- **Fechas:** las instrucciones de Gemini incluyen los próximos 15 días con el nombre de cada uno, para que no se equivoque de día de la semana.
+- **Fallos de Gemini:** si corta una respuesta, el agente se disculpa y repite la frase. Si no responde, dice una frase fija.
+- **Fin de la llamada:** al derivar o con `end_call`, el agente dice una despedida fija y cierra la sesión. En LiveKit Cloud sale de la sala; en la consola apaga el micrófono y el altavoz.
+- **Logs:** cada turno queda en el log con sus tiempos y, al final, el número de peticiones a Gemini. Los números que dice el deudor se ocultan hasta verificarlo, y los dígitos del DNI nunca se escriben. La consola guarda además cada sesión en `logs/consola-AAAA-MM-DD_HH-MM-SS.log`, fuera de Git.
+- **Arranque:** `main.py` comprueba antes de empezar que están las variables que necesitan los proveedores elegidos. El deudor y los proveedores se cargan en paralelo.
 
 ---
 
 ## Referencias
 
+- LiveKit Agents: https://docs.livekit.io/agents/
+- LiveKit + Gemini: https://docs.livekit.io/agents/models/llm/gemini/
 - LiveKit + Google STT: https://docs.livekit.io/agents/models/stt/google/
-- Google Speech-to-Text languages: https://docs.cloud.google.com/speech-to-text/docs/speech-to-text-supported-languages
-- Google transcription models: https://docs.cloud.google.com/speech-to-text/docs/transcription-model
-- LiveKit + Gemini LLM: https://docs.livekit.io/agents/models/llm/gemini/
-- Gemini models: https://ai.google.dev/gemini-api/docs/models/gemini
 - LiveKit + Google TTS: https://docs.livekit.io/agents/models/tts/google/
-- Google TTS voices: https://docs.cloud.google.com/text-to-speech/docs/list-voices-and-types
-
----
+- Modelos de Gemini: https://ai.google.dev/gemini-api/docs/models/gemini
+- Idiomas de Google Speech-to-Text: https://docs.cloud.google.com/speech-to-text/docs/speech-to-text-supported-languages
+- Modelos de transcripción de Google: https://docs.cloud.google.com/speech-to-text/docs/transcription-model
+- Voces de Google TTS: https://docs.cloud.google.com/text-to-speech/docs/list-voices-and-types
