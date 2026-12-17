@@ -59,3 +59,11 @@ def test_session_log_file_has_timestamp_and_skips_debug(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert "Deudor: «#»" in text
     assert "detalle" not in text
+
+
+def test_session_log_prefix_names_the_mode(tmp_path):
+    path = open_session_log(tmp_path / "logs", datetime(2026, 12, 17, 17, 21, 46), prefix="dev")
+    handler = logging.getLogger().handlers[-1]
+    logging.getLogger().removeHandler(handler)
+    handler.close()
+    assert path.name == "dev-2026-12-17_17-21-46.log"
