@@ -58,6 +58,8 @@ flowchart LR
     H <--> DB[(SQLite<br/>deudores y acuerdos)]
 ```
 
+La [página web](frontend/README.md) muestra la llamada mientras ocurre: el deudor se elige de una lista, la transcripción sale como un acta y un expediente se va llenando con lo que el agente averigua, hasta la constancia del resultado. El agente le envía el expediente por LiveKit, sin el DNI.
+
 STT y TTS pueden ser de **LiveKit Inference** o de **Google Cloud**; Gemini se usa con **API key** o con **Vertex AI**. Cada uno se elige en `src/config.yaml`.
 
 ### Flujo de la llamada
@@ -109,6 +111,8 @@ sequenceDiagram
 - Python 3.12 o superior y [uv](https://docs.astral.sh/uv/).
 - Una cuenta de [LiveKit Cloud](https://cloud.livekit.io): su plan gratuito incluye la voz de LiveKit Inference.
 - Una API key de Gemini, creada en [AI Studio](https://aistudio.google.com/apikey). La capa gratuita basta para probar.
+
+Para la página web, además, Node 24 o posterior y pnpm 9 (`npm install -g pnpm@9.15.9`).
 
 Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (ver [Configuración](#configuración)).
 
@@ -260,7 +264,7 @@ Gemini no escribe en la base de datos: usa estas herramientas, que validan cada 
 │   ├── expediente.py        # lo que la página muestra de la llamada
 │   ├── dates.py             # fechas en español
 │   ├── speech.py            # montos escritos con letras para la voz
-│   ├── session_log.py       # log de cada sesión de consola
+│   ├── session_log.py       # log de cada sesión (consola o dev)
 │   ├── diagnostics.py       # comprobador de conexiones
 │   ├── config.yaml          # configuración
 │   └── providers/           # STT, TTS y LLM de cada proveedor
@@ -294,7 +298,10 @@ Para probar cómo conversa, cómo suena y si entiende lo que se le dice, está l
 
 Para la mayoría de errores de configuración, `uv run python -m src.diagnostics` indica la causa y cómo corregirla. Además:
 
-- **El agente no encuentra al deudor en el Playground.** El Playground crea salas con nombres al azar; por eso el deudor se fija con `agent.demo_debtor_id`.
+- **El agente no encuentra al deudor en el Playground.** El Playground crea salas con nombres al azar y no dice qué deudor elegir; por eso usa `agent.demo_debtor_id`. La página web sí lo manda.
+- **La página dice «No hay deudores de prueba».** Falta `data/deudores.db`: crearla con `uv run python scripts/reset_db.py`.
+- **La página dice «El agente no respondió».** El agente no está en marcha o no se registró en LiveKit: arrancar con `pnpm dev:all` y esperar `registered worker` en las líneas `[agente]`.
+- **`pnpm` no se reconoce como comando.** Instalarlo con `npm install -g pnpm@9.15.9`, o anteponer `npx pnpm@9.15.9` a cada comando.
 - **El agente tarda mucho en responder.** Con la API key gratuita es normal en horas de carga. Con `auth: vertex` responde en 2 a 5 s.
 - **STT de Google: idioma o modelo no admitido.** `latest_long` y `latest_short` no admiten `es-419`: usar `chirp_2` o `chirp_3`. Son modelos regionales, así que `google.stt_location` debe ser una región, por ejemplo `us-central1`.
 - **TTS de Google: «only Chirp 3: HD voices are supported for streaming synthesis».** El agente sintetiza en streaming, y eso solo lo admiten las voces Chirp 3 HD (`es-US-Chirp3-HD-*`).
