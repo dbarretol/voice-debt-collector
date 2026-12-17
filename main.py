@@ -108,6 +108,24 @@ def initialize() -> dict | None:
     return config
 
 
+def release_console_audio() -> None:
+    """Cierra el micrófono y el altavoz de la consola de LiveKit al terminar la llamada.
+
+    La consola los deja abiertos hasta Ctrl+C: el indicador del micrófono sigue
+    encendido y, al salir, mandan audio al bucle ya cerrado («Event loop is closed»).
+    """
+    try:
+        from livekit.agents.cli.cli import AgentsConsole
+
+        console = AgentsConsole.get_instance()
+        for name in ("set_microphone_enabled", "set_speaker_enabled"):
+            method = getattr(console, name, None)
+            if method:
+                method(False)
+    except Exception as e:
+        logger.warning("No se pudo cerrar el audio de la consola: %s", e)
+
+
 def prewarm(proc: agents.JobProcess):
     """Pre-carga el VAD y los plugins de los proveedores para reducir la latencia inicial."""
     get_providers(load_config())
@@ -250,8 +268,9 @@ async def entrypoint(ctx: JobContext) -> None:
         # Tras derivar o despedirse, el agente sale de la sala: en el Playground la
         # llamada termina. En la consola no: el micrófono y el altavoz de LiveKit
         # seguían enviando audio al bucle ya cerrado y salía «Event loop is closed».
-        # Allí la sesión ya está cerrada y el proceso sigue hasta Ctrl+C.
+        # Allí se cierran el micrófono y el altavoz, y el proceso sigue hasta Ctrl+C.
         if CONSOLE_MODE:
+            release_console_audio()
             return
         if session.escalated:
             ctx.shutdown(reason="llamada derivada a un asesor humano")

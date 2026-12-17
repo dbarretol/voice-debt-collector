@@ -266,3 +266,21 @@ def test_startup_only_requires_variables_of_the_chosen_mode(
     monkeypatch.setenv(needed, "valor")
     monkeypatch.delenv("LIVEKIT_URL")
     assert main.validate_env_vars(providers) is False
+
+
+def test_release_console_audio_closes_microphone_and_speaker(monkeypatch):
+    """Al terminar en la consola se apagan el micrófono y el altavoz de LiveKit."""
+    from livekit.agents.cli.cli import AgentsConsole
+
+    calls = []
+
+    class FakeConsole:
+        def set_microphone_enabled(self, enable):
+            calls.append(("microphone", enable))
+
+        def set_speaker_enabled(self, enable):
+            calls.append(("speaker", enable))
+
+    monkeypatch.setattr(AgentsConsole, "_instance", FakeConsole())
+    main.release_console_audio()
+    assert calls == [("microphone", False), ("speaker", False)]
