@@ -294,7 +294,7 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - **Fechas:** las instrucciones de Gemini incluyen los próximos 15 días con el nombre de cada uno, para que no se equivoque de día de la semana.
 - **Fallos de Gemini:** si corta una respuesta, el agente se disculpa y repite la frase. Si no responde, dice una frase fija.
 - **Fin de la llamada:** al derivar o con `end_call`, el agente dice una despedida fija y cierra la sesión. En LiveKit Cloud sale de la sala; en la consola apaga el micrófono y el altavoz.
-- **Logs:** cada turno queda en el log con sus tiempos y, al final, el número de peticiones a Gemini. Los números que dice el deudor se ocultan hasta verificarlo, y los dígitos del DNI nunca se escriben. La consola guarda además cada sesión en `logs/consola-AAAA-MM-DD_HH-MM-SS.log`, fuera de Git.
+- **Logs:** cada turno queda en el log con sus tiempos y, al final, el número de peticiones a Gemini. Los números que dice el deudor se ocultan hasta verificarlo, y los dígitos del DNI nunca se escriben. Cada sesión se guarda además en `logs/`, fuera de Git: `consola-AAAA-MM-DD_HH-MM-SS.log` con `console` y `dev-AAAA-MM-DD_HH-MM-SS.log` con `dev`.
 - **Arranque:** `main.py` comprueba antes de empezar que están las variables que necesitan los proveedores elegidos. El deudor y los proveedores se cargan en paralelo.
 
 ---
