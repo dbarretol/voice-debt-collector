@@ -18,11 +18,12 @@ El flujo principal del agente es:
 
 1. saluda al cliente,
 2. solicita los últimos 4 dígitos del DNI,
-3. verifica identidad,
-4. consulta la deuda,
+3. verifica la identidad y, si es correcta, recibe la deuda,
+4. informa la deuda,
 5. presenta opciones de pago,
-6. registra acuerdos o agenda una devolución de llamada,
-7. escala a humano si detecta riesgo legal.
+6. propone el acuerdo, lo registra cuando el deudor lo confirma, o agenda una devolución de llamada,
+7. escala a humano si detecta riesgo legal,
+8. cuelga cuando el deudor no necesita nada más.
 
 ```mermaid
 flowchart TD
@@ -33,6 +34,7 @@ flowchart TD
     D --> E[Presentar opciones]
     E --> F[Descuento / cuotas / promesa / callback]
     E --> G[Escalado legal]
+    F --> H[end_call]
 ```
 
 ---
@@ -112,7 +114,7 @@ El agente expone estas herramientas al modelo:
 - `propose_payment_plan`: valida el acuerdo y devuelve un resumen, sin registrarlo. En las cuotas y la promesa, si el monto no cuadra con la deuda, propone el correcto.
 - `confirm_payment_plan`: lo registra cuando el deudor lo confirma, en un turno posterior.
 - `cancel_payment_plan`: anula el acuerdo de la llamada, para cambiarlo.
-- `schedule_callback`
+- `schedule_callback`: programa una llamada para otro día, cuando el deudor la pide para decidir. Las promesas de pago van como acuerdo.
 - `escalate_to_human`: guarda el motivo en `derivaciones`, se despide con una frase fija y termina la llamada.
 - `end_call`: se despide con una frase fija y termina la llamada, cuando el deudor no necesita nada más.
 
@@ -144,6 +146,8 @@ agent:
   name: "agente-cobranzas"
   language: "es-419"
   demo_debtor_id: "deudor-001"
+  preemptive_generation: false
+  endpointing_min_delay: 0.6
 
 providers:
   stt: "livekit"    # livekit | google
@@ -171,6 +175,7 @@ google:
 business:
   max_discount_percent: 15.0
   promise_max_days: 15
+  discount_payment_max_days: 7
 
 database:
   path: "data/deudores.db"
@@ -240,11 +245,15 @@ uv run python -m src.diagnostics
 
 Hace una petición mínima de STT, LLM y TTS con los proveedores elegidos, sin iniciar el agente. Si algo falla, indica la causa y cómo corregirla. Con voz de LiveKit confirma que responde, pero no cuántos créditos quedan.
 
-### 7) Ejecutar el worker
+### 7) Ejecutar el agente
 
-```powershell
-uv run python .\main.py dev
-```
+| Vía | Comando |
+|---|---|
+| Consola, con voz | `uv run python main.py console --log-level info` |
+| Consola, escribiendo | `uv run python main.py console --text --log-level info` |
+| LiveKit Cloud (Playground) | `uv run python main.py dev` |
+
+La consola usa el micrófono y los altavoces del equipo, y guarda el log de cada sesión en `logs/`. Detalles en la [pauta de pruebas manuales](docs/pruebas-manuales.md#2-cómo-hablar-con-el-agente).
 
 ---
 
@@ -256,13 +265,7 @@ uv run pytest
 
 Usan un LLM simulado y una base de datos temporal: no necesitan credenciales, red ni `data/deudores.db`.
 
-Para probar el agente hablando con él, sigue la [pauta de pruebas manuales](docs/pruebas-manuales.md).
-
-Las pruebas marcadas como `xfail` describen fallos conocidos que aún no se han corregido. Para ver la lista:
-
-```bash
-uv run pytest -rx
-```
+Para probar el agente hablando con él, sigue la [pauta de pruebas manuales](docs/pruebas-manuales.md). Sus fallos conocidos están en la [sección 4](docs/pruebas-manuales.md#4-fallos-conocidos).
 
 ---
 
@@ -288,7 +291,9 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - Los montos se envían a la voz escritos con letras (`S/ 850.50` → «ochocientos cincuenta soles con cincuenta céntimos»), porque muchas voces los leen mal en cifras.
 - Los providers de STT/TTS/LLM se construyen con **Factory Pattern** (`src/providers/`).
 - La carga del deudor y la creación de providers ocurre en paralelo para reducir latencia.
-- Las reglas de negocio las aplica el código, no el prompt: tras 3 intentos fallidos se bloquea la verificación; los descuentos van de 0 al máximo configurado; el monto del acuerdo debe cuadrar con la deuda; no se aceptan fechas pasadas, y el mismo acuerdo o la misma llamada no se guardan dos veces.
+- Las reglas de negocio las aplica el código, no el prompt: tras 3 intentos fallidos se bloquea la verificación; los descuentos van de 0 al máximo configurado; en las cuotas y la promesa el monto se corrige para que cuadre con la deuda; no se aceptan fechas pasadas; el acuerdo se registra solo en un turno posterior a la propuesta, y el mismo acuerdo o la misma llamada no se guardan dos veces.
+- Al derivar o al terminar con `end_call`, el agente dice una despedida fija y cierra la sesión. En el Playground sale de la sala; en la consola apaga el micrófono y el altavoz.
+- Con `auth: vertex`, Gemini empieza a responder en 1 a 1,2 s; con la API key gratuita, en 5 a 7,5 s en horas de carga, con algún timeout (medido el 2026-12-17).
 
 ---
 

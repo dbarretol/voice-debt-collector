@@ -55,7 +55,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 
 ## 3. Casos
 
-Cada caso indica el resultado esperado. Los marcados con ⚠ tienen un **fallo conocido**, que se corrige en F3 (ver la [sección 4](#4-fallos-conocidos)): anotarlo solo si se comporta de otra forma.
+Cada caso indica el resultado esperado. Los fallos conocidos están en la [sección 4](#4-fallos-conocidos): anotarlos solo si se comportan de otra forma.
 
 ### A. Acuerdo en cuotas (caso principal)
 Deudor `deudor-001`.
@@ -134,11 +134,11 @@ Provocar un error, comprobar el mensaje y deshacer el cambio:
 
 ## 4. Fallos conocidos
 
-Se corrigen en F3. Ya corregidos en el código: el saludo que mencionaba la deuda, el bloqueo tras 3 intentos, el DNI en el log, las fechas pasadas, los descuentos negativos, las cuotas que no cuadran con la deuda, los acuerdos duplicados, el registro sin confirmación, la anulación del acuerdo y la derivación, que ahora guarda el motivo y termina la llamada.
+Corregidos en F3, en el código: el saludo que mencionaba la deuda, el bloqueo tras 3 intentos, el DNI en el log, las fechas pasadas, los descuentos negativos, las cuotas que no cuadran con la deuda, los acuerdos duplicados, el registro sin confirmación, la anulación del acuerdo, la derivación, que ahora guarda el motivo y termina la llamada, y el cierre de la llamada con `end_call`. En el prompt, comprobados con Gemini en P2 a P4: que pregunte la fecha, el plazo de la promesa, las respuestas cortas y que no ofrezca acciones que no puede hacer.
 
-Corregidos solo en el prompt, pendientes de comprobar con Gemini en P2: que pregunte la fecha del primer pago, que respete el plazo de la promesa de pago y la registre como acuerdo, las respuestas cortas y que no ofrezca acciones que no puede hacer, como enviar un correo.
+Quedan estos, menores:
 
-- Algunas respuestas tardan hasta 10 s; con la API key saturada, hasta 29 s. Tras el DNI ya no se encadenan 3 peticiones sino 2: falta medirlo en P3.
+- Con la API key gratuita, en horas de carga, las respuestas tardan de 6 a 8 s, y hasta 26 s si Gemini no responde a tiempo. Con `auth: vertex`, de 1,7 a 4,7 s.
 - Si Gemini no responde, puede haber unos 20 segundos de silencio antes de que el agente diga algo.
 - A veces sugiere él la fecha del primer pago («¿le parece mañana?») en vez de preguntarla.
 - Si se pide una cuota con un monto equivocado y una fecha pasada a la vez, puede corregir solo la fecha y no decir el monto correcto hasta proponer.
@@ -160,6 +160,8 @@ Log: logs/consola-2026-12-15_10-30-00.log (y la grabación, si la hay)
 Si un fallo no está en la [sección 4](#4-fallos-conocidos), es nuevo: anotar el caso, lo que se dijo y lo que respondió.
 
 ## 6. Pruebas reales de F3
+
+Hechas el 2026-12-17: P1 y P2 en texto con la API key, P3 con voz y la API key, y P4 con voz y Vertex. Se dejan como guion para repetirlas tras cambios en el prompt o en las herramientas.
 
 Las reglas que aplica el código se prueban con `uv run pytest`, sin gastar nada. Estas pruebas comprueban solo lo que depende de Gemini: si sigue el prompt y si entiende las respuestas de las herramientas. Se hacen en 4 momentos, con un guion fijo para que los resultados se puedan comparar.
 
