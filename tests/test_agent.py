@@ -185,6 +185,8 @@ def test_prompt_gives_the_discount_deadline_from_config(session, config):
 def test_prompt_explains_corrected_amounts_and_hides_the_reason(session, config):
     prompt = build_system_prompt(session, config["business"])
     assert "`monto_corregido`" in prompt
+    assert "responde su pregunta y no propongas nada todavía" in prompt
+    assert "no tienen intereses ni recargos" in prompt
     assert "no menciones el motivo de la llamada" in prompt
 
 

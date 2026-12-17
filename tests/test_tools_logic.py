@@ -210,6 +210,13 @@ async def test_confirmation_without_proposal_is_rejected(verified, query):
     assert query("SELECT * FROM acuerdos") == []
 
 
+async def test_repeated_confirmation_keeps_one_agreement(verified, query):
+    first = await register(verified, "3_cuotas", 283.33, 3, in_days(1))
+    again = await verified.confirm_payment_plan_logic(user_turn=3)
+    assert again == {"status": "ok", "acuerdo_id": first["acuerdo_id"], "ya_registrado": True}
+    assert query("SELECT COUNT(*) FROM acuerdos") == [(1,)]
+
+
 async def test_new_proposal_replaces_the_pending_one(verified, query):
     await verified.propose_payment_plan_logic("6_cuotas", 141.67, 6, in_days(1), user_turn=1)
     await verified.propose_payment_plan_logic("3_cuotas", 283.33, 3, in_days(2), user_turn=2)
