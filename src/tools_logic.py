@@ -321,9 +321,16 @@ class CobranzaToolsLogic:
 
         duplicate = await asyncio.to_thread(_check_duplicate)
         self.session.pending_plan = None
+        registered = {
+            "tipo_plan": tipo_plan,
+            "monto_cuota": monto_cuota,
+            "num_cuotas": num_cuotas,
+            "fecha_primer_pago": fecha_primer_pago,
+        }
         if duplicate:
             logger.info("confirm_payment_plan: Duplicado detectado (id=%s), omitiendo inserción.", duplicate[0])
             self.session.agreement_id = duplicate[0]
+            self.session.agreement = registered
             return {"status": "ok", "acuerdo_id": duplicate[0], "duplicate": True}
 
         def _insert():
@@ -342,6 +349,7 @@ class CobranzaToolsLogic:
 
         acuerdo_id = await asyncio.to_thread(_insert)
         self.session.agreement_id = acuerdo_id
+        self.session.agreement = registered
         return {"status": "ok", "acuerdo_id": acuerdo_id}
 
     async def cancel_payment_plan_logic(self) -> dict:
@@ -371,6 +379,7 @@ class CobranzaToolsLogic:
 
         await asyncio.to_thread(_delete)
         self.session.agreement_id = None
+        self.session.agreement = None
         self.session.pending_plan = None
         logger.info("cancel_payment_plan: acuerdo %s anulado", acuerdo_id)
         return {"status": "ok", "anulado": "acuerdo", "acuerdo_id": acuerdo_id}
@@ -446,6 +455,7 @@ class CobranzaToolsLogic:
         duplicate = await asyncio.to_thread(_check_duplicate)
         if duplicate:
             logger.info("schedule_callback: Duplicado detectado (id=%s), omitiendo inserción.", duplicate[0])
+            self.session.callback = {"fecha": fecha, "motivo": motivo}
             return {"status": "ok", "callback_id": duplicate[0], "duplicate": True}
 
         def _insert():
@@ -463,6 +473,7 @@ class CobranzaToolsLogic:
                 conn.close()
 
         callback_id = await asyncio.to_thread(_insert)
+        self.session.callback = {"fecha": fecha, "motivo": motivo}
         return {"status": "ok", "callback_id": callback_id}
 
     async def escalate_to_human_logic(self, motivo: str) -> dict:
@@ -490,6 +501,7 @@ class CobranzaToolsLogic:
 
         derivacion_id = await asyncio.to_thread(_insert)
         self.session.escalated = True
+        self.session.escalation_reason = motivo
         self.session.pending_plan = None
         logger.warning("Llamada derivada a un asesor humano (derivacion_id=%s)", derivacion_id)
         return {"status": "ok", "escalado": True, "motivo": motivo, "derivacion_id": derivacion_id}

@@ -1,7 +1,9 @@
 agent:
   name: "agente-cobranzas"
   language: "es-419"
-  demo_debtor_id: "deudor-001"   # cambiar para probar otro deudor: deudor-001 .. deudor-005
+  # Deudor de la consola y del Playground: deudor-001 .. deudor-005. La página web
+  # lo elige ella y manda el suyo.
+  demo_debtor_id: "deudor-001"
   # Empieza a generar antes de que la persona termine de hablar: responde antes,
   # pero gasta más peticiones. Conviene false con la capa gratuita y true en la demo.
   preemptive_generation: false
