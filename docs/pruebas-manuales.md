@@ -137,7 +137,7 @@ Se corrigen en F3. Ya corregidos en el código: el saludo que mencionaba la deud
 
 Corregidos solo en el prompt, pendientes de comprobar con Gemini en P2: que pregunte la fecha del primer pago, que respete el plazo de la promesa de pago y la registre como acuerdo, las respuestas cortas y que no ofrezca acciones que no puede hacer, como enviar un correo.
 
-- Algunas respuestas tardan hasta 10 s, sobre todo tras dar el DNI; con la API key saturada, hasta 29 s.
+- Algunas respuestas tardan hasta 10 s; con la API key saturada, hasta 29 s. Tras el DNI ya no se encadenan 3 peticiones sino 2: falta medirlo en P3.
 - Si Gemini no responde, puede haber unos 20 segundos de silencio antes de que el agente diga algo.
 - El código exige que el deudor responda antes de registrar el acuerdo, pero no entiende la respuesta: si Gemini confirma tras un «no», se registra. Por eso se prueba en P2.1.
 
@@ -196,6 +196,13 @@ Si un guion falla, se corrige y se repite solo ese.
 
 ### P3. Esperas (con voz)
 Repetir P1.1 con voz sintética o hablando. Medir cuánto tarda en contestar tras el DNI y tras pedir las cuotas. Comparar con los valores medidos en F2: 10,4 s tras el DNI y 8,2 s tras pedir las cuotas.
+
+En el log, tras el DNI:
+- debe salir `verify_identity` y **no** `get_debt_info`;
+- no debe aparecer «transcript arrives after turn has been committed»;
+- anotar si salen «event loop blocked» o «VAD inference is slower than realtime». Si salen, repetir en el Playground para ver si es cosa de la consola.
+
+Si el agente corta frases, subir `agent.endpointing_min_delay` en `src/config.yaml`; si tarda en contestar con frases cortas, bajarlo.
 
 ### P4. Cierre de `v0.1.0`
 Una llamada con voz, hablando una persona: caso A completo, con un cambio de opinión a mitad. Debe cumplir todo lo anterior sin fallos nuevos.

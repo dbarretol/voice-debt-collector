@@ -28,7 +28,7 @@ El flujo principal del agente es:
 flowchart TD
     A[Inicio de llamada] --> B[Solicitar 4 dígitos del DNI]
     B --> C[verify_identity]
-    C -->|ok| D[get_debt_info]
+    C -->|ok, con la deuda| D[Informar la deuda]
     C -->|fallo| B
     D --> E[Presentar opciones]
     E --> F[Descuento / cuotas / promesa / callback]
@@ -106,9 +106,9 @@ flowchart LR
 
 El agente expone estas herramientas al modelo:
 
-- `verify_identity`
-- `get_debt_info`
-- `calculate_discount`
+- `verify_identity`: si el DNI es correcto, devuelve también la deuda y el pago total con el descuento máximo. Así el agente responde tras el DNI con una petición menos al LLM.
+- `get_debt_info`: vuelve a leer la deuda.
+- `calculate_discount`: el pago total con otro porcentaje de descuento.
 - `propose_payment_plan`: valida el acuerdo y devuelve un resumen, sin registrarlo. En las cuotas y la promesa, si el monto no cuadra con la deuda, propone el correcto.
 - `confirm_payment_plan`: lo registra cuando el deudor lo confirma, en un turno posterior.
 - `cancel_payment_plan`: anula el acuerdo de la llamada, para cambiarlo.
@@ -228,6 +228,8 @@ Se elige con `google.llm.auth` en `src/config.yaml`. Si el modo elegido falla, e
 | Recomendado para | Desarrollo | Demo |
 
 La capa gratuita de la API key tiene límites por minuto y por día. Con `agent.preemptive_generation: false` se gastan menos peticiones.
+
+`agent.endpointing_min_delay` son los segundos de silencio que espera el agente antes de responder. Más bajo responde antes, pero puede cortar la frase si el texto del STT llega tarde.
 
 ### 6) Comprobar las conexiones
 
