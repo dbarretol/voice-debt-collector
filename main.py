@@ -241,6 +241,10 @@ async def entrypoint(ctx: JobContext) -> None:
             )
         else:
             logger.info("Sesión cerrada correctamente. Razón: %s", ev.reason)
+        # Tras derivar, el agente sale de la sala: en el Playground la llamada termina.
+        # En la consola el proceso sigue hasta Ctrl+C.
+        if session.escalated:
+            ctx.shutdown(reason="llamada derivada a un asesor humano")
 
     # 4. Configuración de audio
     audio_in_opts = room_io.AudioInputOptions(

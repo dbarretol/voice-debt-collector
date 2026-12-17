@@ -7,7 +7,7 @@ import pytest
 from livekit.agents import AgentSession
 
 import main
-from src.agent import ESCALATION_FAREWELL, CobranzaAgent, build_greeting
+from src.agent import ESCALATION_FAREWELL, UNVERIFIED_FAREWELL, CobranzaAgent, build_greeting
 from src.prompt import build_system_prompt
 from src.providers.factory import get_providers
 from tests.fake_llm import FakeLLM, Reply
@@ -114,13 +114,14 @@ async def test_agreement_is_not_saved_without_the_debtor_answer(session, config,
     assert session.pending_plan is not None
 
 
-async def test_escalation_says_goodbye_and_ends_the_call(session, config, query):
-    fake = FakeLLM(Reply(tool="escalate_to_human", args={"motivo": "Menciona a su abogado"}))
+async def escalate(session, config, *replies: Reply, user_input: str):
+    """Conversa hasta que el agente deriva. Devuelve el LLM, lo que dijo y si se cerró."""
+    fake = FakeLLM(*replies)
     closed = []
     async with AgentSession(llm=fake, userdata=session) as agent_session:
         agent_session.on("close", closed.append)
         await start(agent_session, CobranzaAgent(session, config))
-        await agent_session.run(user_input="Voy a hablar con mi abogado")
+        await agent_session.run(user_input=user_input)
         if agent_session.current_speech:
             await agent_session.current_speech.wait_for_playout()
         said = [m.text_content for m in agent_session.history.messages() if m.role == "assistant"]
@@ -128,11 +129,35 @@ async def test_escalation_says_goodbye_and_ends_the_call(session, config, query)
             if closed:
                 break
             await asyncio.sleep(0.01)
+    return fake, said, bool(closed)
 
+
+async def test_escalation_says_goodbye_and_ends_the_call(session, config, query):
+    session.identity_verified = True
+    fake, said, closed = await escalate(
+        session,
+        config,
+        Reply(tool="escalate_to_human", args={"motivo": "Menciona a su abogado"}),
+        user_input="Voy a hablar con mi abogado",
+    )
     assert said[-1] == ESCALATION_FAREWELL
     assert len(fake.requests) == 1
     assert closed
     assert query("SELECT motivo FROM derivaciones") == [("Menciona a su abogado",)]
+
+
+async def test_escalation_after_failed_verification_says_why(session, config):
+    session.identity_attempts = 3
+    _, said, closed = await escalate(
+        session,
+        config,
+        Reply(tool="escalate_to_human", args={"motivo": "Verificación fallida"}),
+        user_input="1111",
+    )
+    assert said[-1] == UNVERIFIED_FAREWELL
+    assert said[-1].startswith("No pude verificar su identidad.")
+    assert "deuda" not in said[-1].lower()
+    assert closed
 
 
 def test_prompt_includes_current_date_in_iso(session, config):
@@ -148,6 +173,12 @@ def test_prompt_gives_the_promise_limit_from_config(session, config):
     assert "como máximo en 10 días" in prompt
     assert (date.today() + timedelta(days=10)).isoformat() in prompt
     assert "Nunca elijas tú la fecha" in prompt
+
+
+def test_prompt_asks_to_propose_again_with_the_right_amount(session, config):
+    prompt = build_system_prompt(session, config["business"])
+    assert "vuelve a invocar `propose_payment_plan` con ese monto en el mismo turno" in prompt
+    assert "no menciones el motivo de la llamada" in prompt
 
 
 @pytest.mark.parametrize(
