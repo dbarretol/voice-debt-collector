@@ -8,7 +8,7 @@ from google.genai.errors import ClientError, ServerError
 from livekit.agents import AgentSession, APIConnectionError, APIError, APIStatusError
 
 from src.agent import CobranzaAgent
-from src.diagnostics import LLMMonitor, check, check_all, explain_error
+from src.diagnostics import LLMMonitor, check, check_all, explain_error, original_error
 from src.providers.google import GoogleLLM, GoogleSTT, GoogleTTS
 from src.providers.livekit import LiveKitSTT, LiveKitTTS
 from tests.fake_llm import FakeLLM, Reply
@@ -229,3 +229,13 @@ def test_retry_warnings_are_one_line(caplog):
     assert retry.exc_info is None
     assert other.exc_info is not None
     assert len(lk_logger.filters) == 1
+
+
+def test_original_error_names_the_root_cause():
+    try:
+        try:
+            raise ValueError("The model is   overloaded.\nTry later")
+        except ValueError as cause:
+            raise RuntimeError("llm failed") from cause
+    except RuntimeError as error:
+        assert original_error(error) == "ValueError: The model is overloaded. Try later"

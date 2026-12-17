@@ -3,7 +3,7 @@
 import json
 from datetime import date, timedelta
 
-from src.expediente import build_expediente, chosen_debtor
+from src.expediente import build_expediente, chosen_debtor, describe_expediente
 
 MAX_DISCOUNT = 15.0
 
@@ -108,3 +108,12 @@ async def test_escalation_ends_the_call(logic):
     expediente = build_expediente(logic.session, MAX_DISCOUNT)
     assert expediente["resultado"] == {"tipo": "derivacion", "motivo": "Pide hablar con una persona"}
     assert expediente["terminada"] is True
+
+
+async def test_expediente_summary_for_the_log(verified):
+    await verified.propose_payment_plan_logic("3_cuotas", 283.33, 3, in_days(3), user_turn=1)
+    result = await verified.confirm_payment_plan_logic(user_turn=2)
+    assert describe_expediente(build_expediente(verified.session, MAX_DISCOUNT)) == (
+        f"identidad=verificada, deuda=sí, propuesta=registrada, "
+        f"resultado=acuerdo {result['acuerdo_id']}, terminada=no"
+    )

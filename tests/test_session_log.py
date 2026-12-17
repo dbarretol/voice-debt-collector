@@ -67,3 +67,8 @@ def test_session_log_prefix_names_the_mode(tmp_path):
     logging.getLogger().removeHandler(handler)
     handler.close()
     assert path.name == "dev-2026-12-17_17-21-46.log"
+
+
+def test_interrupted_agent_turn_is_marked():
+    line = describe_turn("assistant", "¿Hay algo más en lo que pueda", {}, verified=True, dni="4821", interrupted=True)
+    assert line == "Agente: «¿Hay algo más en lo que pueda» (interrumpido)"
