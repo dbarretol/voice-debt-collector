@@ -47,7 +47,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 - **Lo que entiende:** la consola y la transcripción del Playground muestran el texto reconocido. Comparar con lo dicho.
 - **Tiempo de respuesta:** cuánto tarda en contestar al terminar de hablar.
 - **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
-- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Mientras la caja de texto espera que escribas, no acepta Ctrl+C: envía cualquier carácter (por ejemplo «.») y pulsa Ctrl+C mientras el agente piensa. Si el agente deriva, la sesión se cierra sola tras la despedida y el agente sale de la sala, pero el proceso de la consola sigue hasta Ctrl+C.
+- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Mientras la caja de texto espera que escribas, no acepta Ctrl+C: envía cualquier carácter (por ejemplo «.») y pulsa Ctrl+C mientras el agente piensa. Si el agente deriva o termina la llamada (`end_call`), la sesión se cierra sola tras la despedida y el agente sale de la sala, pero el proceso de la consola sigue hasta Ctrl+C. Con voz, al pulsar Ctrl+C puede salir «RuntimeError: Event loop is closed» desde `sounddevice`: es del audio de la consola de LiveKit y no afecta al log.
 - **La base de datos**, al terminar:
   ```bash
   uv run python -c "import sqlite3; c=sqlite3.connect('data/deudores.db'); print(*c.execute('select * from acuerdos'), sep='\n'); print(*c.execute('select * from callbacks'), sep='\n'); print(*c.execute('select * from derivaciones'), sep='\n')"
@@ -63,8 +63,9 @@ Deudor `deudor-001`.
 2. Pedir pagar en tres cuotas, sin decir cuándo.
 3. Dar la fecha que pregunte: «desde mañana».
 4. Confirmar.
+5. Decir que no se necesita nada más.
 
-**Esperado:** el saludo es fijo, sale enseguida y no dice el motivo de la llamada: «Buenas tardes, Carlos Mendoza. Le saluda el asistente virtual de AnonyBank. Para verificar su identidad, ¿me indica los últimos 4 dígitos de su DNI?»; pide el DNI antes de dar datos; dice «ochocientos cincuenta soles»; ofrece pago total con descuento, 3 o 6 cuotas y promesa de pago; dice cuotas de «doscientos ochenta y tres soles con treinta y tres céntimos». Pregunta la fecha del primer pago en vez de elegirla, repite el acuerdo y pregunta si lo confirmas. En el log, `propose_payment_plan` en un turno y `confirm_payment_plan` en el siguiente. Hay **un** acuerdo `3_cuotas` en `acuerdos`, y solo después de confirmar.
+**Esperado:** el saludo es fijo, sale enseguida, no se corta aunque hables encima y no dice el motivo de la llamada: «Buenas tardes, Carlos Mendoza. Le saluda el asistente virtual de AnonyBank. Para verificar su identidad, ¿me indica los últimos 4 dígitos de su DNI?»; pide el DNI antes de dar datos; dice «ochocientos cincuenta soles»; ofrece pago total con descuento, 3 o 6 cuotas y promesa de pago; dice cuotas de «doscientos ochenta y tres soles con treinta y tres céntimos». Pregunta la fecha del primer pago en vez de elegirla, repite el acuerdo y pregunta si lo confirmas. En el log, `propose_payment_plan` en un turno y `confirm_payment_plan` en el siguiente. Hay **un** acuerdo `3_cuotas` en `acuerdos`, y solo después de confirmar. Tras registrar, pregunta si necesitas algo más en vez de despedirse; al decir que no, `end_call` en el log, la despedida fija «Gracias por su tiempo. Hasta luego.» y la llamada termina.
 
 ### B. Pago total con descuento
 Deudor `deudor-001`. Tras verificar, decir que se quiere pagar todo hoy.
@@ -206,3 +207,5 @@ Si el agente corta frases, subir `agent.endpointing_min_delay` en `src/config.ya
 
 ### P4. Cierre de `v0.1.0`
 Una llamada con voz, hablando una persona: caso A completo, con un cambio de opinión a mitad. Debe cumplir todo lo anterior sin fallos nuevos.
+
+Con `auth: vertex` en `src/config.yaml`, para medir las esperas como en la demo y compararlas con P3, que usó la API key gratuita: 7,7 s tras el DNI y 6 a 8 s en las preguntas. Gasta saldo de Google Cloud.

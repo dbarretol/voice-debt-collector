@@ -114,6 +114,7 @@ El agente expone estas herramientas al modelo:
 - `cancel_payment_plan`: anula el acuerdo de la llamada, para cambiarlo.
 - `schedule_callback`
 - `escalate_to_human`: guarda el motivo en `derivaciones`, se despide con una frase fija y termina la llamada.
+- `end_call`: se despide con una frase fija y termina la llamada, cuando el deudor no necesita nada más.
 
 ---
 
