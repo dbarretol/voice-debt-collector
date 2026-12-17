@@ -175,6 +175,13 @@ def test_prompt_gives_the_promise_limit_from_config(session, config):
     assert "Nunca elijas tú la fecha" in prompt
 
 
+def test_prompt_gives_the_discount_deadline_from_config(session, config):
+    config["business"]["discount_payment_max_days"] = 5
+    prompt = build_system_prompt(session, config["business"])
+    assert "si paga como máximo en 5 días" in prompt
+    assert (date.today() + timedelta(days=5)).isoformat() in prompt
+
+
 def test_prompt_explains_corrected_amounts_and_hides_the_reason(session, config):
     prompt = build_system_prompt(session, config["business"])
     assert "`monto_corregido`" in prompt

@@ -168,6 +168,17 @@ async def test_promise_respects_maximum_days(verified):
     assert in_days(15) in late["error"]
 
 
+async def test_discounted_payment_respects_maximum_days(verified):
+    late = await register(verified, "pago_total", 722.5, 1, in_days(8))
+    on_time = await register(verified, "pago_total", 722.5, 1, in_days(7))
+    assert (late["status"], on_time["status"]) == ("error", "ok")
+    assert in_days(7) in late["error"]
+
+
+async def test_full_payment_without_discount_has_no_maximum_days(verified):
+    assert (await register(verified, "pago_total", 850.0, 1, in_days(60)))["status"] == "ok"
+
+
 # --- Confirmación, cambio y anulación ---
 
 
