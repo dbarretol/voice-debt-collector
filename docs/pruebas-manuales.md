@@ -12,15 +12,8 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
    ```
 2. Dejar la base de datos como al principio, para que los acuerdos de una prueba no afecten a la siguiente:
 
-   **PowerShell**
-   ```powershell
-   Remove-Item data\deudores.db -ErrorAction SilentlyContinue
-   Get-Content data\seed.sql | uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()"
-   ```
-   **Linux / macOS / Git Bash**
    ```bash
-   rm -f data/deudores.db
-   uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()" < data/seed.sql
+   uv run python scripts/reset_db.py
    ```
 3. Elegir el deudor con `agent.demo_debtor_id` en `src/config.yaml`.
 

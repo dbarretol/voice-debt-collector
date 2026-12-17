@@ -78,7 +78,9 @@ flowchart LR
 │   ├── prompt.py
 │   ├── session.py
 │   ├── tools_logic.py
+│   ├── dates.py
 │   ├── diagnostics.py
+│   ├── session_log.py
 │   ├── speech.py
 │   ├── config.yaml
 │   └── providers/
@@ -87,6 +89,7 @@ flowchart LR
 │       ├── google.py
 │       └── livekit.py
 ├── scripts/
+│   ├── reset_db.py
 │   └── voice_samples.py
 ├── docs/
 │   ├── pruebas-manuales.md
@@ -184,15 +187,11 @@ uv sync
 
 ### 2) Inicializar la base de datos
 
-**PowerShell**
-```powershell
-Get-Content data\seed.sql | uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()"
+```bash
+uv run python scripts/reset_db.py
 ```
 
-**Linux / macOS / Git Bash**
-```bash
-uv run python -c "import sqlite3,sys; conn=sqlite3.connect('data/deudores.db'); conn.executescript(sys.stdin.read()); conn.close()" < data/seed.sql
-```
+Crea `data/deudores.db` desde `data/seed.sql`. Si ya existe, la borra antes: sirve también para dejarla como al principio.
 
 ### 3) Configurar variables de entorno
 
