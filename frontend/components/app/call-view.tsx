@@ -38,9 +38,32 @@ const ESTADOS: Partial<Record<AgentState, string>> = {
   speaking: 'El agente habla',
 };
 
-/** Los dígitos que dice el deudor antes de verificar su identidad: el DNI no se muestra. */
-function ocultarDigitos(texto: string): string {
-  return texto.replace(/\d/g, '#');
+// Números en cifras o con palabras, como los escribe el STT: «4821» o «cuatro ocho dos uno».
+// La misma lista que oculta el DNI en el log (src/session_log.py).
+const NUMEROS = new RegExp(
+  '\\d|(?<!\\p{L})(?:cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|' +
+    'trece|catorce|quince|dieci\\p{L}+|veinte|veinti\\p{L}+|treinta|cuarenta|cincuenta|sesenta|' +
+    'setenta|ochenta|noventa)(?!\\p{L})',
+  'giu'
+);
+
+/** Lo que dice el deudor antes de verificar su identidad: el DNI no se muestra. */
+function ocultarNumeros(texto: string): string {
+  return texto.replace(NUMEROS, '#');
+}
+
+/** Junta los turnos seguidos de quien habla: el STT a veces parte una frase en dos. */
+function juntarTurnos(turnos: Turno[]): Turno[] {
+  const juntos: Turno[] = [];
+  for (const turno of turnos) {
+    const anterior = juntos.at(-1);
+    if (anterior && anterior.quien === turno.quien) {
+      juntos[juntos.length - 1] = { ...anterior, texto: `${anterior.texto} ${turno.texto}` };
+    } else {
+      juntos.push(turno);
+    }
+  }
+  return juntos;
 }
 
 function aTurno(message: ReceivedMessage, ocultar: boolean): Turno {
@@ -51,7 +74,7 @@ function aTurno(message: ReceivedMessage, ocultar: boolean): Turno {
   return {
     id: message.id,
     quien: esAgente ? 'Agente' : 'Usted',
-    texto: !esAgente && ocultar ? ocultarDigitos(texto) : texto,
+    texto: !esAgente && ocultar ? ocultarNumeros(texto) : texto,
   };
 }
 
@@ -87,9 +110,11 @@ export function CallView({ deudor, onTerminar, onFallo }: CallViewProps) {
   }, [messages, verificado]);
   const turnos = useMemo(
     () =>
-      messages
-        .filter((message) => message.message.trim())
-        .map((message) => aTurno(message, !verificado || ocultos.current.has(message.id))),
+      juntarTurnos(
+        messages
+          .filter((message) => message.message.trim())
+          .map((message) => aTurno(message, !verificado || ocultos.current.has(message.id)))
+      ),
     [messages, verificado]
   );
 
