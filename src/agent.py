@@ -20,6 +20,8 @@ ESCALATION_FAREWELL = (
 )
 # Si se deriva porque se agotaron los intentos de verificar el DNI, se dice por qué.
 UNVERIFIED_FAREWELL = "No pude verificar su identidad. " + ESCALATION_FAREWELL
+# Despedida al terminar la llamada sin derivar.
+CLOSING_FAREWELL = "Gracias por su tiempo. Hasta luego."
 
 
 def build_greeting(nombre: str | None, now: datetime | None = None) -> str:
@@ -52,7 +54,9 @@ class CobranzaAgent(Agent):
 
     async def on_enter(self) -> None:
         nombre = self.call_session.deudor_data.get("nombre") if self.call_session.deudor_data else None
-        self.session.say(build_greeting(nombre))
+        # Sin interrupciones: en la prueba con voz, un ruido del micrófono cortó el saludo
+        # antes de que pidiera el DNI.
+        self.session.say(build_greeting(nombre), allow_interruptions=False)
 
     async def llm_node(self, chat_ctx, tools, model_settings) -> AsyncIterable:
         """Genera la respuesta y la retoma si el LLM falla a mitad.
@@ -168,9 +172,21 @@ class CobranzaAgent(Agent):
         result = await self.logic.escalate_to_human_logic(motivo)
         if result.get("duplicate"):
             return None
-        # Despedida fija y fin de la llamada. Sin resultado, el LLM no responde.
         unverified = not self.call_session.identity_verified
-        text = UNVERIFIED_FAREWELL if unverified else ESCALATION_FAREWELL
-        farewell = self.session.say(text, allow_interruptions=False)
-        farewell.add_done_callback(lambda _: self.session.shutdown())
+        self._hang_up(UNVERIFIED_FAREWELL if unverified else ESCALATION_FAREWELL)
         return None
+
+    @function_tool()
+    async def end_call(self, context: RunContext):
+        """Se despide y termina la llamada. Úsala cuando el deudor no necesita nada más o se despide."""
+        if self.call_session.call_ended or self.call_session.escalated:
+            return None
+        self.call_session.call_ended = True
+        logger.info("Llamada terminada por el agente")
+        self._hang_up(CLOSING_FAREWELL)
+        return None
+
+    def _hang_up(self, farewell_text: str) -> None:
+        """Dice la despedida fija y cierra la sesión. Sin resultado de la herramienta, el LLM no responde."""
+        farewell = self.session.say(farewell_text, allow_interruptions=False)
+        farewell.add_done_callback(lambda _: self.session.shutdown())

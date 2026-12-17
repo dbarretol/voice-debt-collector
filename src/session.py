@@ -10,6 +10,8 @@ class CallSession:
     identity_attempts: int = 0
     debt_info_retrieved: bool = False
     escalated: bool = False
+    # El agente se despidió con end_call: la llamada termina.
+    call_ended: bool = False
     # Acuerdo propuesto que espera la confirmación del deudor, y el turno en que se propuso.
     pending_plan: dict | None = None
     # Acuerdo registrado en esta llamada: solo uno, que se puede anular.
