@@ -24,8 +24,22 @@ async def register(logic, *plan) -> dict:
 @pytest.mark.parametrize("digits", ["4821", "4 8 2 1", "4-8-2-1", "el 4821"])
 async def test_verify_identity_accepts_correct_dni(logic, digits):
     result = await logic.verify_identity_logic(digits)
-    assert result == {"status": "ok", "verified": True}
+    assert result["status"] == "ok"
+    assert result["verified"] is True
     assert logic.session.identity_verified
+
+
+async def test_verify_identity_returns_the_debt_without_dni(logic):
+    """Con la deuda en la misma respuesta, el LLM no necesita otra petición para leerla."""
+    result = await logic.verify_identity_logic("4821")
+    assert result["deuda"]["monto_total"] == 850.0
+    assert result["deuda"]["pago_total_con_descuento_maximo"] == 722.5
+    assert "dni" not in result["deuda"]
+    assert logic.session.debt_info_retrieved
+
+
+async def test_failed_verification_returns_no_debt(logic):
+    assert "deuda" not in await logic.verify_identity_logic("0000")
 
 
 @pytest.mark.parametrize("digits", ["0000", "", "482", "no lo sé"])
@@ -96,6 +110,7 @@ async def test_get_debt_info_returns_debt_without_dni(verified):
     assert result["status"] == "ok"
     assert result["monto_total"] == 850.0
     assert result["dias_mora"] == 15
+    assert result["pago_total_con_descuento_maximo"] == 722.5
     assert "dni" not in result
 
 

@@ -8,6 +8,7 @@ from livekit.agents import AgentSession
 
 import main
 from src.agent import ESCALATION_FAREWELL, UNVERIFIED_FAREWELL, CobranzaAgent, build_greeting
+from src.dates import DIAS, MESES
 from src.prompt import build_system_prompt
 from src.providers.factory import get_providers
 from tests.fake_llm import FakeLLM, Reply
@@ -72,7 +73,6 @@ async def test_conversation_reaches_a_saved_agreement(session, config, query):
     day = date.today().isoformat()
     fake = FakeLLM(
         Reply(tool="verify_identity", args={"dni_digits": "4821"}),
-        Reply(tool="get_debt_info"),
         Reply(text="Su deuda es de 850 soles."),
         Reply(tool="propose_payment_plan", args=PLAN),
         Reply(text="Serían 3 cuotas de 283,33 soles desde hoy. ¿Lo confirma?"),
@@ -84,8 +84,9 @@ async def test_conversation_reaches_a_saved_agreement(session, config, query):
 
         result = await agent_session.run(user_input="Es el 4821")
         result.expect.contains_function_call(name="verify_identity")
-        result.expect.contains_function_call(name="get_debt_info")
         assert session.identity_verified
+        # La deuda vino con la verificación: 2 peticiones tras el DNI, no 3.
+        assert len(fake.tool_names) == 2
 
         result = await agent_session.run(user_input="Acepto 3 cuotas desde hoy")
         result.expect.contains_function_call(name="propose_payment_plan")
@@ -165,6 +166,24 @@ def test_prompt_includes_current_date_in_iso(session, config):
     assert date.today().isoformat() in prompt
     for english in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"):
         assert english not in prompt
+
+
+def test_prompt_has_a_calendar_with_weekday_names(session, config):
+    """El LLM dijo «sábado 27» de un domingo: el día de la semana lo lee del calendario."""
+    prompt = build_system_prompt(session, config["business"])
+    for offset in (1, 7, 15):
+        day = date.today() + timedelta(days=offset)
+        weekday = DIAS[day.weekday()]
+        assert f"{weekday} {day.day} de {MESES[day.month - 1]} ({day.isoformat()})" in prompt
+    after = (date.today() + timedelta(days=16)).isoformat()
+    assert after not in prompt
+
+
+def test_prompt_takes_the_debt_from_the_verification(session, config):
+    prompt = build_system_prompt(session, config["business"])
+    assert "ya trae la deuda" in prompt
+    assert "INMEDIATAMENTE `get_debt_info`" not in prompt
+    assert "`pago_total_con_descuento_maximo`" in prompt
 
 
 def test_prompt_gives_the_promise_limit_from_config(session, config):
