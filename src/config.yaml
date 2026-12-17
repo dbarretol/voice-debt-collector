@@ -38,7 +38,7 @@ google:
   tts_location: "us"                 #us, eu o global
   tts_prompt: ""                     # optional: style prompt for Gemini TTS (e.g. "Speak in a calm, professional tone")
   llm:
-    auth: "vertex"            # api_key (GOOGLE_API_KEY) | vertex (ADC y GOOGLE_CLOUD_PROJECT)
+    auth: "api_key"            # api_key (GOOGLE_API_KEY) | vertex (ADC y GOOGLE_CLOUD_PROJECT)
     api_key:
       model: "gemini-3.5-flash-lite"
     vertex:
