@@ -88,10 +88,8 @@ class CobranzaToolsLogic:
                 self.session.identity_verified,
                 self.session.identity_attempts,
             )
-            return {
-                "status": "ok",
-                "verified": True,
-            }
+            # La deuda va en la misma respuesta: ahorra una petición al LLM tras el DNI.
+            return {"status": "ok", "verified": True, "deuda": self._debt_info()}
 
         attempts = self.session.record_failed_attempt()
         must_escalate = attempts >= MAX_IDENTITY_ATTEMPTS
@@ -117,15 +115,24 @@ class CobranzaToolsLogic:
         if not self.session.deudor_data:
             return {"status": "error", "error": "No hay datos del deudor en sesión."}
 
-        self.session.debt_info_retrieved = True
+        return {"status": "ok", **self._debt_info()}
 
+    def _debt_info(self) -> dict:
+        """Datos de la deuda para el LLM, sin el DNI, con el pago total ya descontado.
+
+        Con el monto con descuento, el LLM no necesita `calculate_discount` para ofrecerlo.
+        """
+        self.session.debt_info_retrieved = True
+        data = self.session.deudor_data
+        total = float(data["monto_total"])
         return {
-            "status": "ok",
-            "nombre": self.session.deudor_data.get("nombre"),
-            "monto_total": self.session.deudor_data.get("monto_total"),
-            "dias_mora": self.session.deudor_data.get("dias_mora"),
-            "intentos_contacto": self.session.deudor_data.get("intentos_contacto"),
-            "ultimo_pago": self.session.deudor_data.get("ultimo_pago"),
+            "nombre": data.get("nombre"),
+            "monto_total": data.get("monto_total"),
+            "dias_mora": data.get("dias_mora"),
+            "intentos_contacto": data.get("intentos_contacto"),
+            "ultimo_pago": data.get("ultimo_pago"),
+            "descuento_maximo_porcentaje": self.max_discount,
+            "pago_total_con_descuento_maximo": round(total * (1 - self.max_discount / 100), 2),
         }
 
     async def calculate_discount_logic(self, porcentaje_descuento: float) -> dict:

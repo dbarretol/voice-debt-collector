@@ -5,6 +5,9 @@ agent:
   # Empieza a generar antes de que la persona termine de hablar: responde antes,
   # pero gasta más peticiones. Conviene false con la capa gratuita y true en la demo.
   preemptive_generation: false
+  # Segundos de silencio tras la última palabra antes de cerrar el turno. Con 0.3, el
+  # valor de LiveKit, el texto del STT a veces llegaba tarde. Más alto, más espera.
+  endpointing_min_delay: 0.6
 
 # Proveedor de cada componente. Se cambian por separado.
 providers:

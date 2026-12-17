@@ -98,12 +98,12 @@ class CobranzaAgent(Agent):
 
     @function_tool()
     async def verify_identity(self, context: RunContext, dni_digits: str):
-        """Verifica los últimos 4 dígitos del DNI del deudor."""
+        """Verifica los últimos 4 dígitos del DNI del deudor. Si son correctos, devuelve también la deuda."""
         return await self.logic.verify_identity_logic(dni_digits)
 
     @function_tool()
     async def get_debt_info(self, context: RunContext):
-        """Obtiene la información de deuda del deudor actual. Solo usar después de verificar identidad."""
+        """Vuelve a leer la deuda del deudor. Ya viene en la respuesta de verify_identity."""
         return await self.logic.get_debt_info_logic()
 
     @function_tool()
