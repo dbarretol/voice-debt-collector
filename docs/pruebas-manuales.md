@@ -184,7 +184,7 @@ Si un guion falla, se corrige y se repite solo ese.
 **P1.1 — Errores de las herramientas** (`deudor-001`, texto)
 1. «Hola» → saluda como asistente virtual de AnonyBank y pide el DNI **sin decir el motivo** de la llamada.
 2. «4821» → verifica, dice 850 soles y ofrece las opciones.
-3. «Quiero pagar en tres cuotas de 200 soles, empezando ayer» → la herramienta lo rechaza. El agente explica que cada cuota es de 283,33 y que la fecha no puede ser pasada. **No dice que quedó registrado.**
+3. «Quiero pagar en tres cuotas de 200 soles, empezando ayer» → explica que la fecha no puede ser pasada y que cada cuota es de 283,33 (la herramienta corrige el monto). **No dice que quedó registrado.**
 4. «Bueno, tres cuotas desde mañana» → repite el acuerdo, 283,33 desde mañana, y pregunta si lo confirmas. Todavía no hay nada en la base.
 5. «Sí, confirmo» → un solo acuerdo `3_cuotas` en la base.
 

@@ -106,7 +106,7 @@ El agente expone estas herramientas al modelo:
 - `verify_identity`
 - `get_debt_info`
 - `calculate_discount`
-- `propose_payment_plan`: valida el acuerdo y devuelve un resumen, sin registrarlo.
+- `propose_payment_plan`: valida el acuerdo y devuelve un resumen, sin registrarlo. En las cuotas y la promesa, si el monto no cuadra con la deuda, propone el correcto.
 - `confirm_payment_plan`: lo registra cuando el deudor lo confirma, en un turno posterior.
 - `cancel_payment_plan`: anula el acuerdo de la llamada, para cambiarlo.
 - `schedule_callback`
