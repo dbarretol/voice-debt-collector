@@ -265,9 +265,33 @@ async def test_same_agreement_much_later_saves_once(verified, query):
     assert query("SELECT COUNT(*) FROM acuerdos") == [(1,)]
 
 
-async def test_payment_plan_rejects_amount_that_does_not_match_debt(verified):
-    result = await register(verified, "3_cuotas", 1.0, 3, in_days(1))
-    assert result["status"] == "error"
+@pytest.mark.parametrize(
+    ("plan", "amount", "installments", "right"),
+    [
+        pytest.param("3_cuotas", 200.0, 3, 283.33, id="cuotas de 200"),
+        pytest.param("3_cuotas", 240.83, 3, 283.33, id="cuotas con descuento"),
+        pytest.param("6_cuotas", 283.33, 6, 141.67, id="cuota de otro plan"),
+        pytest.param("promesa_pago", 722.5, 1, 850.0, id="promesa con descuento"),
+    ],
+)
+async def test_proposal_corrects_amounts_that_can_only_be_one(
+    verified, query, plan, amount, installments, right
+):
+    proposal = await verified.propose_payment_plan_logic(
+        plan, amount, installments, in_days(1), user_turn=1
+    )
+    assert proposal["status"] == "ok"
+    assert f"{right:.2f}" in proposal["resumen"]
+    assert f"{right:.2f}" in proposal["monto_corregido"]
+    await verified.confirm_payment_plan_logic(user_turn=2)
+    assert query("SELECT monto_cuota FROM acuerdos") == [(right,)]
+
+
+async def test_proposal_with_the_right_amount_is_not_flagged(verified):
+    proposal = await verified.propose_payment_plan_logic(
+        "3_cuotas", 283.33, 3, in_days(1), user_turn=1
+    )
+    assert "monto_corregido" not in proposal
 
 
 @pytest.mark.parametrize(
@@ -290,9 +314,6 @@ async def test_payment_plan_accepts_amounts_that_match_debt(
     [
         pytest.param("pago_total", 700.0, 1, "722.50", id="descuento mayor al máximo"),
         pytest.param("pago_total", 900.0, 1, "850.00", id="más que la deuda"),
-        pytest.param("3_cuotas", 240.83, 3, "283.33", id="cuotas con descuento"),
-        pytest.param("6_cuotas", 283.33, 6, "141.67", id="cuota de otro plan"),
-        pytest.param("promesa_pago", 722.5, 1, "850.00", id="promesa con descuento"),
     ],
 )
 async def test_payment_plan_error_gives_the_right_amount(

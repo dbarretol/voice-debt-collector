@@ -175,9 +175,9 @@ def test_prompt_gives_the_promise_limit_from_config(session, config):
     assert "Nunca elijas tú la fecha" in prompt
 
 
-def test_prompt_asks_to_propose_again_with_the_right_amount(session, config):
+def test_prompt_explains_corrected_amounts_and_hides_the_reason(session, config):
     prompt = build_system_prompt(session, config["business"])
-    assert "vuelve a invocar `propose_payment_plan` con ese monto en el mismo turno" in prompt
+    assert "`monto_corregido`" in prompt
     assert "no menciones el motivo de la llamada" in prompt
 
 
