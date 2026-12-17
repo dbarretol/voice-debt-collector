@@ -2,11 +2,26 @@
 
 Página para hablar con el agente de cobranzas desde el navegador. Es una app de Next.js (React) que se conecta a la sala de LiveKit donde entra el agente de Python.
 
-Parte de la plantilla oficial [`agent-starter-react`](https://github.com/livekit-examples/agent-starter-react) de LiveKit (licencia MIT, ver [`LICENSE`](LICENSE)), en el commit `a22e1ba`. Se quitó lo que este agente no usa: cámara, pantalla compartida, avatar, el widget emergente y los visualizadores distintos del de barras.
+Tiene tres pantallas:
+
+1. **Elegir deudor:** la lista de deudores de prueba, leída de `data/deudores.db`, sin el DNI.
+2. **Llamada:** la transcripción como un acta y, al lado, el expediente, que se llena mientras se habla: identidad, deuda, propuesta y resultado.
+3. **Constancia:** cómo terminó la llamada (acuerdo, llamada programada o derivación), con un sello.
+
+El diseño está en [`DESIGN.md`](DESIGN.md).
+
+Parte de la plantilla oficial [`agent-starter-react`](https://github.com/livekit-examples/agent-starter-react) de LiveKit (licencia MIT, ver [`LICENSE`](LICENSE)), en el commit `a22e1ba`. De ella quedan la conexión a la sesión, el visualizador de barras y el botón para activar el audio; las pantallas son propias.
+
+## Cómo se comunica con el agente
+
+- **El deudor elegido:** la página pide el token a `app/api/token/route.ts` con el id del deudor. El endpoint comprueba que existe y lo pone como atributo `deudor_id` del participante. El agente lo lee al empezar (`main.py`).
+- **El expediente:** el agente lo publica como atributo `expediente` suyo, un JSON, cada vez que usa una herramienta (`src/expediente.py`). Nunca lleva el DNI, y la deuda solo va tras verificar la identidad.
+- **El DNI en la transcripción:** lo que dice el deudor antes de verificarse se muestra con los dígitos ocultos.
 
 ## Requisitos
 
-- Node 24 o posterior.
+- Node 24 o posterior: la lista de deudores se lee con `node:sqlite`.
+- La base de prueba creada (`uv run python scripts/reset_db.py`, desde la raíz).
 - pnpm 9. Si no lo tienes instalado, antepón `npx pnpm@9.15.9` a cada comando de `pnpm`.
 - El `.env` de la raíz del repo, con las claves de LiveKit. La página usa el mismo archivo que el agente.
 
@@ -18,6 +33,8 @@ pnpm install
 pnpm dev:all    # levanta el agente y la página; abre http://localhost:3000
 ```
 
+Los últimos 4 dígitos del DNI de cada deudor están en la sección [Deudores de prueba](../README.md#deudores-de-prueba) del README principal.
+
 `pnpm dev:all` arranca a la vez el agente (`uv run python main.py dev`, desde la raíz) y la página. Las líneas de cada uno salen con el prefijo `[agente]` o `[web]`. Ctrl+C cierra los dos. El log del agente se guarda en `logs/dev-AAAA-MM-DD_HH-MM-SS.log`, en la raíz.
 
 Para levantar solo la página, con el agente ya en marcha en otra terminal: `pnpm dev`.
@@ -26,7 +43,7 @@ Para levantar solo la página, con el agente ya en marcha en otra terminal: `pnp
 
 `pnpm dev` y `pnpm start` cargan el `.env` de la raíz con la opción `--env-file-if-exists` de Node, antes de arrancar Next.js. Solo el endpoint del token (`app/api/token/route.ts`) lee las claves de LiveKit, en el servidor. Next.js solo envía al navegador las variables que empiezan por `NEXT_PUBLIC_`, y el `.env` no tiene ninguna.
 
-> ⚠️ El endpoint del token no tiene autenticación y la plantilla lo bloquea fuera de desarrollo. Sirve solo en local.
+> ⚠️ El endpoint del token no tiene autenticación y responde solo en modo desarrollo. Sirve solo en local.
 
 ## Comandos
 
