@@ -46,6 +46,9 @@ logger = logging.getLogger("agente-cobranzas")
 
 # En la consola el trabajo corre en un hilo del mismo proceso, así que sys.argv sirve.
 CONSOLE_MODE = len(sys.argv) > 1 and sys.argv[1] == "console"
+# En modo dev (la interfaz web) cada llamada corre en otro proceso, pero LiveKit
+# reenvía sus logs a este, así que el archivo de log también las recoge.
+DEV_MODE = len(sys.argv) > 1 and sys.argv[1] == "dev"
 
 REQUIRED_ENV_VARS = [
     "LIVEKIT_URL",
@@ -292,7 +295,19 @@ async def entrypoint(ctx: JobContext) -> None:
 
 
 
+def use_utf8_output() -> None:
+    """Escribe la consola en UTF-8.
+
+    Cuando la salida va a una tubería, como con `pnpm dev:all`, Windows usa cp1252: las
+    tildes llegan rotas y los caracteres que no caben salen como \\u2192.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 if __name__ == "__main__":
+    use_utf8_output()
     config = initialize()
     if config is None:
         sys.exit(1)
@@ -301,7 +316,8 @@ if __name__ == "__main__":
     root_logger = logging.getLogger()
     for handler in root_logger.handlers[:]:
         root_logger.removeHandler(handler)
-    # Cada prueba en consola deja su propio archivo de log, para revisarla después.
-    if CONSOLE_MODE:
-        print(f"Log de esta sesión: {open_session_log()}")
+    # Cada prueba, en consola o desde la página, deja su propio archivo de log.
+    if CONSOLE_MODE or DEV_MODE:
+        prefix = "consola" if CONSOLE_MODE else "dev"
+        print(f"Log de esta sesión: {open_session_log(prefix=prefix)}")
     agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))
