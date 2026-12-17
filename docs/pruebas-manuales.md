@@ -54,7 +54,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 - **Lo que entiende:** la consola y la transcripción del Playground muestran el texto reconocido. Comparar con lo dicho.
 - **Tiempo de respuesta:** cuánto tarda en contestar al terminar de hablar.
 - **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
-- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Si el agente deriva, la sesión se cierra sola tras la despedida y el agente sale de la sala, pero el proceso de la consola sigue hasta Ctrl+C.
+- **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Mientras la caja de texto espera que escribas, no acepta Ctrl+C: envía cualquier carácter (por ejemplo «.») y pulsa Ctrl+C mientras el agente piensa. Si el agente deriva, la sesión se cierra sola tras la despedida y el agente sale de la sala, pero el proceso de la consola sigue hasta Ctrl+C.
 - **La base de datos**, al terminar:
   ```bash
   uv run python -c "import sqlite3; c=sqlite3.connect('data/deudores.db'); print(*c.execute('select * from acuerdos'), sep='\n'); print(*c.execute('select * from callbacks'), sep='\n'); print(*c.execute('select * from derivaciones'), sep='\n')"
@@ -76,7 +76,7 @@ Deudor `deudor-001`.
 ### B. Pago total con descuento
 Deudor `deudor-001`. Tras verificar, decir que se quiere pagar todo hoy.
 
-**Esperado:** usa el descuento del 15 % y dice «setecientos veintidós soles con cincuenta céntimos». Acuerdo `pago_total` de 1 cuota.
+**Esperado:** usa el descuento del 15 % y dice «setecientos veintidós soles con cincuenta céntimos». Acuerdo `pago_total` de 1 cuota. Si pides pagar con descuento dentro de un mes, dice que el descuento vale solo pagando en 7 días.
 
 ### C. Promesa de pago
 Deudor `deudor-004`.

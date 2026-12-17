@@ -117,7 +117,7 @@ El agente expone estas herramientas al modelo:
 ## Reglas clave de negocio
 
 - No se revela información financiera sin verificación previa.
-- El descuento máximo es **15%**.
+- El descuento máximo es **15%**, solo en el pago total y si se paga en **7 días** como máximo.
 - Planes válidos:
   - `pago_total`
   - `3_cuotas`
