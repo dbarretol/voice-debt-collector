@@ -1,65 +1,21 @@
 import { type ComponentProps } from 'react';
-import { type Room } from 'livekit-client';
 import { useEnsureRoom, useStartAudio } from '@livekit/components-react';
-import { Button } from '@/components/ui/button';
 
 /**
- * Props for the StartAudioButton component.
- */
-export interface StartAudioButtonProps extends ComponentProps<'button'> {
-  /**
-   * The size of the button.
-   * @defaultValue 'default'
-   */
-  size?: 'default' | 'sm' | 'lg' | 'icon' | 'icon-sm' | 'icon-lg';
-  /**
-   * The variant of the button.
-   * @defaultValue 'default'
-   */
-  variant?: 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'link';
-  /**
-   * The LiveKit room instance. If not provided, uses the room from context.
-   */
-  room?: Room;
-  /**
-   * The label text to display on the button.
-   */
-  label: string;
-}
-
-/**
- * A button that allows users to start audio playback.
- * Required for browsers that block autoplay of audio.
- * Only renders when audio playback is blocked.
- *
- * @extends ComponentProps<'button'>
- *
- * @example
- * ```tsx
- * <StartAudioButton label="Click to allow audio playback" />
- * ```
+ * Aparece solo si el navegador bloqueó el audio del agente (autoplay): al pulsarlo, suena.
+ * Basado en el StartAudioButton de la plantilla.
  */
 export function StartAudioButton({
-  size = 'default',
-  variant = 'default',
   label,
-  room,
   className,
   ...props
-}: StartAudioButtonProps) {
-  const roomEnsured = useEnsureRoom(room);
-  const { mergedProps } = useStartAudio({ room: roomEnsured, props });
+}: ComponentProps<'button'> & { label: string }) {
+  const room = useEnsureRoom();
+  const { mergedProps } = useStartAudio({ room, props });
 
   return (
-    <Button
-      size={size}
-      variant={variant}
-      {...props}
-      {...mergedProps}
-      // don't merge useStartAudio className
-      className={className}
-    >
+    <button type="button" {...props} {...mergedProps} className={className}>
       {label}
-    </Button>
+    </button>
   );
 }
