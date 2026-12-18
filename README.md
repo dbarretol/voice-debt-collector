@@ -137,7 +137,7 @@ Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (
    |---|---|
    | Consola, con voz | `uv run python main.py console --log-level info` |
    | Consola, escribiendo | `uv run python main.py console --text --log-level info` |
-   | Página web | `cd frontend && pnpm install && pnpm dev:all` y abrir http://localhost:3000 (ver [`frontend/README.md`](frontend/README.md)) |
+   | Página web | `uv run python scripts/start.py` levanta el agente y la página; abrir http://localhost:3000 (ver [`frontend/README.md`](frontend/README.md)) |
    | LiveKit Cloud | `uv run python main.py dev` y abrir el [Playground](https://agents-playground.livekit.io) con el mismo proyecto |
 
    Con voz, mejor con auriculares: si el micrófono capta al agente, este puede interrumpirse solo. Para salir de la consola, Ctrl+C.
@@ -271,6 +271,7 @@ Gemini no escribe en la base de datos: usa estas herramientas, que validan cada 
 ├── frontend/                # página web (Next.js): elegir deudor, llamada y constancia
 ├── scripts/
 │   ├── reset_db.py          # crea la base de prueba
+│   ├── start.py             # levanta el agente y la página
 │   └── voice_samples.py     # genera las muestras de voz
 ├── data/
 │   └── seed.sql             # tablas y deudores ficticios (la base se genera)
@@ -300,7 +301,7 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 
 - **El agente no encuentra al deudor en el Playground.** El Playground crea salas con nombres al azar y no dice qué deudor elegir; por eso usa `agent.demo_debtor_id`. La página web sí lo manda.
 - **La página dice «No hay deudores de prueba».** Falta `data/deudores.db`: crearla con `uv run python scripts/reset_db.py`.
-- **La página dice «El agente no respondió».** El agente no está en marcha o no se registró en LiveKit: arrancar con `pnpm dev:all` y esperar `registered worker` en las líneas `[agente]`.
+- **La página dice «El agente no respondió».** El agente no está en marcha o no se registró en LiveKit: arrancar con `uv run python scripts/start.py` y esperar `registered worker` en las líneas `[agente]`.
 - **`pnpm` no se reconoce como comando.** Instalarlo con `npm install -g pnpm@9.15.9`, o anteponer `npx pnpm@9.15.9` a cada comando.
 - **El agente tarda mucho en responder.** Con la API key gratuita es normal en horas de carga. Con `auth: vertex` responde en 2 a 5 s.
 - **STT de Google: idioma o modelo no admitido.** `latest_long` y `latest_short` no admiten `es-419`: usar `chirp_2` o `chirp_3`. Son modelos regionales, así que `google.stt_location` debe ser una región, por ejemplo `us-central1`.

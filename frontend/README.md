@@ -27,6 +27,14 @@ Parte de la plantilla oficial [`agent-starter-react`](https://github.com/livekit
 
 ## Uso
 
+Desde la raíz, un solo comando instala las dependencias si faltan y levanta el agente y la página. No hace falta instalar pnpm:
+
+```bash
+uv run python scripts/start.py            # --reset deja antes la base como al principio
+```
+
+O a mano, con pnpm:
+
 ```bash
 cd frontend
 pnpm install

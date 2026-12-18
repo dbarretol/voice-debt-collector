@@ -33,7 +33,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 |---|---|---|
 | Consola, con voz | `uv run python main.py console --log-level info` | Lo más rápido. Usa el micrófono y los altavoces del equipo |
 | Consola, escribiendo | `uv run python main.py console --text --log-level info` | Probar la conversación sin gastar voz |
-| Página web | `cd frontend && pnpm dev:all` y abrir http://localhost:3000 | Probarlo como en la demo: elegir deudor, ver el expediente y la constancia |
+| Página web | `uv run python scripts/start.py` y abrir http://localhost:3000 | Probarlo como en la demo: elegir deudor, ver el expediente y la constancia |
 | Playground | `uv run python main.py dev` y entrar en [agents-playground.livekit.io](https://agents-playground.livekit.io) con el mismo proyecto de LiveKit | Probarlo como lo usaría otra persona, desde el navegador |
 
 - Sin `--log-level info`, la consola muestra los mensajes de depuración de LiveKit, incluido todo lo que se dice en la llamada.
@@ -226,10 +226,10 @@ Desde la página web, con Vertex. Los tres casos se hacen seguidos, sin tocar na
 ### Preparación
 1. En `src/config.yaml`, `google.llm.auth: "vertex"`.
 2. `uv run python -m src.diagnostics`: las tres líneas en `[OK]`.
-3. `uv run python scripts/reset_db.py`.
-4. `cd frontend && pnpm dev:all`, abrir http://localhost:3000 y ponerse los auriculares.
+3. `uv run python scripts/start.py --reset`: deja la base como al principio y levanta el agente y la página.
+4. Abrir http://localhost:3000 cuando salga `registered worker` y ponerse los auriculares.
 
-**Respaldo:** si falla la voz de LiveKit o se acaban los créditos, cambiar `providers.stt` y `providers.tts` a `google` y reiniciar `pnpm dev:all`. Comprobarlo el día anterior.
+**Respaldo:** si falla la voz de LiveKit o se acaban los créditos, cambiar `providers.stt` y `providers.tts` a `google` y reiniciar `uv run python scripts/start.py`. Comprobarlo el día anterior.
 
 ### Los tres casos
 
