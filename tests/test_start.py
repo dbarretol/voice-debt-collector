@@ -1,8 +1,9 @@
-"""Cuándo scripts/start.py instala las dependencias de la página y cómo llama a pnpm."""
+"""El arranque: scripts/start.py y la preparación del agente antes de la primera llamada."""
 
 import json
 import os
 
+import main
 from scripts import start
 
 
@@ -33,3 +34,10 @@ def test_uses_npx_without_pnpm(monkeypatch):
 def test_pnpm_version_matches_the_frontend():
     package = json.loads((start.FRONTEND / "package.json").read_text(encoding="utf-8"))
     assert package["packageManager"].split("+")[0] == f"pnpm@{start.PNPM_VERSION}"
+
+
+def test_agent_is_ready_before_the_first_call():
+    """En F5, la primera llamada esperó 13 s: LiveKit cargaba los módulos en ese momento."""
+    options = main.worker_options()
+    assert options.num_idle_processes == 1
+    assert options.initialize_process_timeout >= 30

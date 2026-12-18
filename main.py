@@ -335,6 +335,17 @@ async def entrypoint(ctx: JobContext) -> None:
 
 
 
+def worker_options() -> WorkerOptions:
+    return WorkerOptions(
+        entrypoint_fnc=entrypoint,
+        prewarm_fnc=prewarm,
+        # En modo dev, LiveKit no prepara nada hasta la primera llamada, y quien llama
+        # espera a que carguen los módulos. Con uno preparado, carga antes de registrarse.
+        num_idle_processes=1,
+        # Una carga en frío tardó 12 s; el límite de LiveKit es 10.
+        initialize_process_timeout=60.0,
+    )
+
 
 def use_utf8_output() -> None:
     """Escribe la consola en UTF-8.
@@ -361,4 +372,4 @@ if __name__ == "__main__":
     if CONSOLE_MODE or DEV_MODE:
         prefix = "consola" if CONSOLE_MODE else "dev"
         print(f"Log de esta sesión: {open_session_log(prefix=prefix)}")
-    agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))
+    agents.cli.run_app(worker_options())
