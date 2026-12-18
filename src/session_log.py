@@ -22,7 +22,7 @@ LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 _NUMBER_WORDS = (
     r"cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|"
     r"catorce|quince|dieci\w+|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|"
-    r"setenta|ochenta|noventa"
+    r"setenta|ochenta|noventa|cien|ciento|\w+cient[oa]s|quinient[oa]s|mil"
 )
 _NUMBERS = re.compile(rf"\d|\b(?:{_NUMBER_WORDS})\b", re.IGNORECASE)
 HIDDEN = "#"
@@ -79,13 +79,14 @@ def describe_turn(
 
 
 def describe_overlap(is_interruption: bool, agent_ended: bool) -> str:
-    """Qué hizo el agente cuando el deudor habló encima. LiveKit decide si es una interrupción.
+    """Cómo tomó LiveKit que el deudor hablara encima del agente.
 
     Si la toma por un comentario breve («sí», «ajá»), el agente sigue y ese texto se
     descarta: sin esta línea, no queda nada en el log.
     """
     if is_interruption:
-        return "El deudor habló encima: el agente se calló"
+        # Si la frase no se puede interrumpir, el agente sigue: lo dice la marca del turno.
+        return "El deudor habló encima: LiveKit lo tomó como interrupción"
     if agent_ended:
         return "El deudor habló encima justo cuando el agente terminaba"
     return "El deudor habló encima: LiveKit no lo tomó como interrupción y el agente siguió"

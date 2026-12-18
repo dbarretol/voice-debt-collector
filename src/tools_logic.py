@@ -5,6 +5,7 @@ import sqlite3
 from datetime import UTC, date, datetime, timedelta
 
 from src.dates import format_date
+from src.speech import amounts_to_words
 
 logger = logging.getLogger("agente-cobranzas")
 
@@ -64,7 +65,10 @@ def reads_summary(text: str, plan: dict) -> bool:
     said = re.findall(r"\d+", re.sub(r"(?<=\d)[.,](?=\d)", "", text))
     amount = f"{plan['monto_cuota']:.2f}"
     whole, cents = amount.split(".")
-    return whole + cents in said or (cents == "00" and whole in said)
+    if whole + cents in said or (cents == "00" and whole in said):
+        return True
+    # Gemini a veces escribe el monto con letras: «setecientos veintidós soles con…».
+    return amounts_to_words(f"{amount} soles") in text.lower()
 
 
 def _now_iso() -> str:

@@ -78,6 +78,13 @@ def test_overlap_says_what_the_agent_did():
     """En F5 el deudor dijo «confirmo» mientras el agente leía y el log no lo mostraba."""
     from src.session_log import describe_overlap
 
-    assert describe_overlap(True, False).endswith("el agente se calló")
+    assert describe_overlap(True, False).endswith("como interrupción")
     assert describe_overlap(False, False).endswith("el agente siguió")
     assert "terminaba" in describe_overlap(False, True)
+
+
+def test_dni_said_as_one_number_is_hidden():
+    """En F5 el log mostró «# mil ochocientos #»: se veía parte del DNI."""
+    assert hide_numbers("Cuatro mil ochocientos veintiuno.") == "# # # #."
+    assert hide_numbers("mil quinientos cien") == "# # #"
+    assert hide_numbers("Es la familia de mi tía") == "Es la familia de mi tía"

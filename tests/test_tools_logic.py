@@ -453,6 +453,16 @@ async def test_nothing_is_registered_after_escalating(verified, query):
         (283.33, "Serían 3 cuotas de 283,33 soles desde hoy. ¿Lo confirma?", True),
         # Se cortó dentro de la pregunta: el resumen ya se había oído.
         (283.33, "Serían 3 cuotas de 283.33 soles desde hoy. ¿Me confirma", True),
+        # En F5 Gemini escribió el monto con letras y el resumen se repitió sin necesidad.
+        (
+            722.5,
+            "Le leo el resumen: un pago total de setecientos veintidós soles con cincuenta "
+            "céntimos para el jueves 24 de diciembre. ¿Me confirma este acuerdo?",
+            True,
+        ),
+        (850.0, "Ochocientos cincuenta soles, el domingo 27. ¿Lo confirma?", True),
+        (722.5, "Serían ochocientos cincuenta soles, el jueves 24. ¿Lo confirma?", False),
+        (722.5, "Un pago de setecientos veintidós soles con cincuenta céntimos para el", False),
         # Pregunta sin el resumen, u otro monto.
         (283.33, "¿Confirma el acuerdo?", False),
         (283.33, "Serían 6 cuotas de 141.67 soles. ¿Lo confirma?", False),

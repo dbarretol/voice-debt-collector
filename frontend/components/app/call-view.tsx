@@ -44,7 +44,7 @@ const ESTADOS: Partial<Record<AgentState, string>> = {
 const NUMEROS = new RegExp(
   '\\d|(?<!\\p{L})(?:cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|' +
     'trece|catorce|quince|dieci\\p{L}+|veinte|veinti\\p{L}+|treinta|cuarenta|cincuenta|sesenta|' +
-    'setenta|ochenta|noventa)(?!\\p{L})',
+    'setenta|ochenta|noventa|cien|ciento|\\p{L}+cient[oa]s|quinient[oa]s|mil)(?!\\p{L})',
   'giu'
 );
 
