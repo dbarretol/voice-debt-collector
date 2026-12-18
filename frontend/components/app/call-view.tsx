@@ -14,6 +14,7 @@ import { MicrophoneIcon, MicrophoneSlashIcon } from '@phosphor-icons/react';
 import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
 import { Acta, type Turno } from '@/components/app/acta';
 import { ExpedientePanel } from '@/components/app/expediente-panel';
+import { useFocusOnMount } from '@/hooks/use-focus-on-mount';
 import {
   type Deudor,
   EXPEDIENTE_VACIO,
@@ -38,7 +39,7 @@ const ESTADOS: Partial<Record<AgentState, string>> = {
   speaking: 'El agente habla',
 };
 
-// Números en cifras o con palabras, como los escribe el STT: «4821» o «cuatro ocho dos uno».
+// Números en cifras o con palabras, como los escribe el STT: «1234» o «uno dos tres cuatro».
 // La misma lista que oculta el DNI en el log (src/session_log.py).
 const NUMEROS = new RegExp(
   '\\d|(?<!\\p{L})(?:cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|' +
@@ -91,6 +92,7 @@ export function CallView({ deudor, onTerminar, onFallo }: CallViewProps) {
   const agent = useAgent();
   const { messages } = useSessionMessages();
   const microfono = useTrackToggle({ source: Track.Source.Microphone });
+  const titulo = useFocusOnMount<HTMLHeadingElement>();
 
   // El agente manda el expediente como atributo. Se guarda el último: cuando el agente
   // sale de la sala, sus atributos desaparecen.
@@ -150,7 +152,7 @@ export function CallView({ deudor, onTerminar, onFallo }: CallViewProps) {
     }
   }, [agent.state, terminar, end, onFallo]);
 
-  const estado = ESTADOS[agent.state] ?? 'Conectando con el agente';
+  const estado = ESTADOS[agent.state] ?? 'Conectando con el agente…';
 
   return (
     <main className="mx-auto flex w-full max-w-[1180px] flex-col gap-6 px-4 py-6 md:flex-row md:items-stretch md:px-6 md:py-8">
@@ -160,15 +162,18 @@ export function CallView({ deudor, onTerminar, onFallo }: CallViewProps) {
       >
         <div className="border-regla flex flex-wrap items-center justify-between gap-4 border-b px-6 py-5">
           <div className="flex flex-col gap-0.5">
-            <h1 className="text-2xl leading-8 font-semibold">{deudor.nombre}</h1>
+            <h1
+              ref={titulo}
+              tabIndex={-1}
+              className="text-2xl leading-8 font-semibold focus:outline-none"
+            >
+              {deudor.nombre}
+            </h1>
             <span className="cifras text-lapiz text-sm">
               En llamada, {duracion(ahora - inicio)}
             </span>
           </div>
-          <div
-            role="status"
-            className="bg-sello-claro text-sello flex items-center gap-3 rounded-full px-3.5 py-2"
-          >
+          <div className="bg-sello-claro text-sello flex items-center gap-3 rounded-full px-3.5 py-2">
             <AgentAudioVisualizerBar
               size="icon"
               barCount={4}
@@ -195,7 +200,6 @@ export function CallView({ deudor, onTerminar, onFallo }: CallViewProps) {
             type="button"
             onClick={() => microfono.toggle()}
             disabled={microfono.pending}
-            aria-pressed={!microfono.enabled}
             className="border-regla hover:bg-papel inline-flex min-h-11 items-center gap-2 rounded-md border bg-white px-4.5 text-[15px] font-medium disabled:opacity-60"
           >
             {microfono.enabled ? (

@@ -1,4 +1,7 @@
+'use client';
+
 import { PhoneIcon, WarningIcon } from '@phosphor-icons/react';
+import { useFocusOnMount } from '@/hooks/use-focus-on-mount';
 import { type Deudor, soles } from '@/lib/expediente';
 
 interface DebtorPickerProps {
@@ -15,11 +18,19 @@ const COLUMNAS =
 /** Antes de la llamada: una lista de deudores ficticios, sin el DNI. */
 export function DebtorPicker({ deudores, elegido, onElegir, onLlamar, error }: DebtorPickerProps) {
   const nombre = deudores.find((d) => d.id === elegido)?.nombre;
+  // El foco va al título, también al volver de una llamada.
+  const titulo = useFocusOnMount<HTMLHeadingElement>();
 
   return (
     <main className="mx-auto flex w-full max-w-[760px] flex-col gap-8 px-6 pt-12 pb-12 md:pt-16">
       <div className="flex flex-col gap-2">
-        <h1 className="text-[32px] leading-10 font-semibold">Elija a quién llamar</h1>
+        <h1
+          ref={titulo}
+          tabIndex={-1}
+          className="text-[32px] leading-10 font-semibold focus:outline-none"
+        >
+          Elija a quién llamar
+        </h1>
         <p className="text-lapiz max-w-[60ch]">
           Usted hará de deudor. El agente le pedirá los últimos 4 dígitos del DNI; los de cada
           deudor de prueba están en el{' '}

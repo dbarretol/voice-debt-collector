@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Acta } from '@/components/app/acta';
 import type { LlamadaTerminada } from '@/components/app/call-view';
 import { ExpedientePanel } from '@/components/app/expediente-panel';
+import { useFocusOnMount } from '@/hooks/use-focus-on-mount';
 import {
   type Expediente,
   duracion,
@@ -135,6 +136,7 @@ interface ConstanciaProps {
 /** Al terminar: el resultado queda como una constancia sellada. */
 export function Constancia({ llamada, onLlamarDeNuevo, onElegirOtro }: ConstanciaProps) {
   const [verActa, setVerActa] = useState(false);
+  const tituloRef = useFocusOnMount<HTMLHeadingElement>();
   const { titulo, datos, texto, sello } = contenido(llamada);
 
   return (
@@ -148,7 +150,11 @@ export function Constancia({ llamada, onLlamarDeNuevo, onElegirOtro }: Constanci
             <span className="text-lapiz text-sm">
               Constancia de llamada, {fechaYHora(new Date(llamada.fin))}
             </span>
-            <h1 className="font-serif text-[32px] leading-10 font-semibold text-balance">
+            <h1
+              ref={tituloRef}
+              tabIndex={-1}
+              className="font-serif text-[32px] leading-10 font-semibold text-balance focus:outline-none"
+            >
               {titulo}
             </h1>
           </div>

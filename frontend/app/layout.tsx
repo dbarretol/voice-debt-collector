@@ -25,7 +25,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="bg-papel text-tinta flex min-h-svh flex-col font-sans">
         <header className="border-regla flex flex-wrap items-baseline justify-between gap-2 border-b px-6 py-5 md:px-12">
           <div className="flex items-baseline gap-3">
-            <span className="text-xl font-semibold">AnonyBank</span>
+            <span translate="no" className="text-xl font-semibold">
+              AnonyBank
+            </span>
             <span className="text-lapiz text-sm">Cobranzas, demostración</span>
           </div>
           <span className="text-lapiz text-sm">Todos los datos son ficticios</span>
