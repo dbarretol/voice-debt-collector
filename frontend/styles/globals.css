@@ -1,0 +1,87 @@
+@import 'tailwindcss';
+
+/* Paleta y tipos de DESIGN.md. Solo modo claro. */
+@theme {
+  --color-papel: #f3f5f7;
+  --color-hoja: #ffffff;
+  --color-tinta: #1d2733;
+  --color-lapiz: #5b6773;
+  --color-regla: #d5dbe1;
+  --color-linea: #e6eaee;
+  --color-sello: #4a3b8f;
+  --color-sello-oscuro: #2f2563;
+  --color-sello-claro: #f1eff8;
+  --color-acuerdo: #1e6b4e;
+  --color-aviso: #9a6512;
+  --color-derivacion: #a1372b;
+  --color-derivacion-oscuro: #7f2b21;
+
+  --animate-sello: sello 320ms cubic-bezier(0.2, 0.8, 0.2, 1) 400ms both;
+  --animate-aparece: aparece 240ms ease-out both;
+
+  @keyframes sello {
+    from {
+      opacity: 0;
+      transform: rotate(-8deg) scale(1.35);
+    }
+    to {
+      opacity: 1;
+      transform: rotate(-8deg) scale(1);
+    }
+  }
+  @keyframes aparece {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-plex-serif), Georgia, serif;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  button,
+  a,
+  label {
+    touch-action: manipulation;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-sello);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-sello-claro);
+  }
+}
+
+@layer components {
+  .enlace {
+    color: var(--color-sello);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .enlace:hover {
+    color: var(--color-sello-oscuro);
+  }
+  .cifras {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Nada se anima con movimiento reducido: el sello aparece directamente. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,8 +1,9 @@
 """
-session_log.py — Archivo de log de cada sesión de consola y transcripción en el log
+session_log.py — Archivo de log de cada sesión y transcripción en el log
 
-`python main.py console` deja todo el log en logs/consola-AAAA-MM-DD_HH-MM-SS.log,
-para revisar una prueba sin copiar la consola. La carpeta logs/ no se sube a Git.
+`python main.py console` deja todo el log en logs/consola-AAAA-MM-DD_HH-MM-SS.log, y
+`python main.py dev` (la interfaz web) en logs/dev-AAAA-MM-DD_HH-MM-SS.log, para revisar
+una prueba sin copiar la consola. La carpeta logs/ no se sube a Git.
 
 Cada turno de la conversación se escribe en el log con sus tiempos. Mientras la
 identidad no está verificada, los números que dice el deudor se ocultan, porque
@@ -27,13 +28,15 @@ _NUMBERS = re.compile(rf"\d|\b(?:{_NUMBER_WORDS})\b", re.IGNORECASE)
 HIDDEN = "#"
 
 
-def open_session_log(directory: Path = LOG_DIR, now: datetime | None = None) -> Path:
+def open_session_log(
+    directory: Path = LOG_DIR, now: datetime | None = None, prefix: str = "consola"
+) -> Path:
     """Añade al log un archivo nuevo con la fecha y hora en el nombre. Devuelve su ruta.
 
     Solo guarda desde INFO: en DEBUG, LiveKit escribe todo lo que se dice sin ocultar nada.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"consola-{(now or datetime.now()):%Y-%m-%d_%H-%M-%S}.log"
+    path = directory / f"{prefix}-{(now or datetime.now()):%Y-%m-%d_%H-%M-%S}.log"
     handler = logging.FileHandler(path, encoding="utf-8")
     handler.setLevel(logging.INFO)
     handler.setFormatter(logging.Formatter(LOG_FORMAT))
@@ -50,8 +53,16 @@ def _seconds(metrics: dict, key: str) -> str | None:
     return f"{key}={value:.2f}s" if isinstance(value, int | float) else None
 
 
-def describe_turn(role: str, text: str, metrics: dict, *, verified: bool, dni: str | None) -> str:
-    """Una línea del log por turno: quién habla, qué dijo y cuánto tardó."""
+def describe_turn(
+    role: str,
+    text: str,
+    metrics: dict,
+    *,
+    verified: bool,
+    dni: str | None,
+    interrupted: bool = False,
+) -> str:
+    """Una línea del log por turno: quién habla, qué dijo, cuánto tardó y si lo cortaron."""
     if role == "user":
         who, keys = "Deudor", ("transcription_delay", "end_of_turn_delay")
         if not verified:
@@ -60,6 +71,8 @@ def describe_turn(role: str, text: str, metrics: dict, *, verified: bool, dni: s
         who, keys = "Agente", ("llm_node_ttft", "tts_node_ttfb")
         if dni:
             text = text.replace(dni, HIDDEN * len(dni))
-    times = [t for t in (_seconds(metrics, key) for key in keys) if t]
-    suffix = f" ({', '.join(times)})" if times else ""
+    notes = [t for t in (_seconds(metrics, key) for key in keys) if t]
+    if interrupted:
+        notes.append("interrumpido")
+    suffix = f" ({', '.join(notes)})" if notes else ""
     return f"{who}: «{text}»{suffix}"

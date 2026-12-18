@@ -63,12 +63,28 @@ def explain_error(error: BaseException, provider: Provider) -> Problem:
     )
 
 
+def original_error(error: BaseException) -> str:
+    """El error que dio el proveedor, en una línea: «ServerError 503: The model is overloaded»."""
+    root = error
+    while root.__cause__ is not None and root.__cause__ is not root:
+        root = root.__cause__
+    code = Failure(error).code
+    text = " ".join(str(root).split())[:200]
+    return f"{type(root).__name__}{f' {code}' if code else ''}: {text}"
+
+
 def log_errors(label: str, model, provider: Provider) -> None:
     """Explica en el log los errores de un componente durante la llamada."""
 
     def _on_error(event) -> None:
         level = logging.WARNING if event.recoverable else logging.ERROR
-        logger.log(level, "Fallo del %s. %s", label, explain_error(event.error, provider))
+        logger.log(
+            level,
+            "Fallo del %s. %s Error original: %s",
+            label,
+            explain_error(event.error, provider),
+            original_error(event.error),
+        )
 
     model.on("error", _on_error)
 

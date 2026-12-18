@@ -15,7 +15,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
    ```bash
    uv run python scripts/reset_db.py
    ```
-3. Elegir el deudor con `agent.demo_debtor_id` en `src/config.yaml`.
+3. Elegir el deudor: en la página web, de la lista; en la consola y el Playground, con `agent.demo_debtor_id` en `src/config.yaml`. Los DNI están en la sección «Deudores de prueba» del README.
 
 ### Deudores de prueba
 
@@ -33,10 +33,11 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 |---|---|---|
 | Consola, con voz | `uv run python main.py console --log-level info` | Lo más rápido. Usa el micrófono y los altavoces del equipo |
 | Consola, escribiendo | `uv run python main.py console --text --log-level info` | Probar la conversación sin gastar voz |
+| Página web | `cd frontend && pnpm dev:all` y abrir http://localhost:3000 | Probarlo como en la demo: elegir deudor, ver el expediente y la constancia |
 | Playground | `uv run python main.py dev` y entrar en [agents-playground.livekit.io](https://agents-playground.livekit.io) con el mismo proyecto de LiveKit | Probarlo como lo usaría otra persona, desde el navegador |
 
 - Sin `--log-level info`, la consola muestra los mensajes de depuración de LiveKit, incluido todo lo que se dice en la llamada.
-- Cada sesión de consola guarda su log en `logs/consola-AAAA-MM-DD_HH-MM-SS.log`; al arrancar se indica la ruta. Basta con dar el nombre del archivo para revisarla. La carpeta `logs/` no se sube a Git.
+- Cada sesión guarda su log en `logs/consola-AAAA-MM-DD_HH-MM-SS.log` (consola) o `logs/dev-AAAA-MM-DD_HH-MM-SS.log` (modo `dev`, el de la página); al arrancar se indica la ruta. Basta con dar el nombre del archivo para revisarla. La carpeta `logs/` no se sube a Git.
 - LiveKit avisa de que `console` está obsoleto y recomienda su CLI: `lk agent console main.py` (con `--text` para escribir). Se instala con `winget install LiveKit.LiveKitCLI`. Esa forma no tiene `--log-level` y aún no se ha probado con este agente; mientras tanto, `main.py console` funciona igual.
 - `console --list-devices` muestra los micrófonos y altavoces disponibles.
 - `console --record` guarda la sesión, útil para revisar después un fallo.
@@ -46,7 +47,9 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 - **Lo que se oye:** montos, fechas y nombres bien dichos y una voz natural.
 - **Lo que entiende:** la consola y la transcripción del Playground muestran el texto reconocido. Comparar con lo dicho.
 - **Tiempo de respuesta:** cuánto tarda en contestar al terminar de hablar.
-- **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
+- **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos, y `interrumpido` si el deudor cortó al agente), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa y el error original) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
+- **Con la página, además:** al empezar, `Deudor elegido en la página: deudor-00N` (o `La sala no trae deudor elegido`, desde el Playground), y tras cada herramienta `Expediente enviado a la página: identidad=…, deuda=…, propuesta=…, resultado=…, terminada=…`. La terminal muestra con el prefijo `[web]` la línea `Token para deudor-00N en la sala cobranza_NNNNN`; la sala es la misma que la de `Iniciando entrypoint` en el log.
+- **En la página:** el expediente sigue a esas líneas del log; lo que dice el deudor antes de verificarse sale con los números como `#`, también si los dice con palabras; al terminar sale la constancia del resultado. Los errores del navegador están en su consola (F12).
 - **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Mientras la caja de texto espera que escribas, no acepta Ctrl+C: envía cualquier carácter (por ejemplo «.») y pulsa Ctrl+C mientras el agente piensa. Si el agente deriva o termina la llamada (`end_call`), la sesión se cierra sola tras la despedida, pero el proceso de la consola sigue hasta Ctrl+C. En el Playground, además, el agente sale de la sala. En la consola se apagan el micrófono y el altavoz al terminar la sesión: si se dejan abiertos, al pulsar Ctrl+C sale «RuntimeError: Event loop is closed». Si se pulsa Ctrl+C a mitad de una conversación, ese aviso puede salir igual: es de la consola de LiveKit y no afecta al log.
 - **La base de datos**, al terminar:
   ```bash
