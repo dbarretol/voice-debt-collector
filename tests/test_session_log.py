@@ -72,3 +72,12 @@ def test_session_log_prefix_names_the_mode(tmp_path):
 def test_interrupted_agent_turn_is_marked():
     line = describe_turn("assistant", "¿Hay algo más en lo que pueda", {}, verified=True, dni="4821", interrupted=True)
     assert line == "Agente: «¿Hay algo más en lo que pueda» (interrumpido)"
+
+
+def test_overlap_says_what_the_agent_did():
+    """En F5 el deudor dijo «confirmo» mientras el agente leía y el log no lo mostraba."""
+    from src.session_log import describe_overlap
+
+    assert describe_overlap(True, False).endswith("el agente se calló")
+    assert describe_overlap(False, False).endswith("el agente siguió")
+    assert "terminaba" in describe_overlap(False, True)

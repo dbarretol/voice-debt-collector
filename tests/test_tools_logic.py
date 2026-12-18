@@ -461,3 +461,10 @@ async def test_nothing_is_registered_after_escalating(verified, query):
 )
 def test_reads_summary(amount, text, expected):
     assert reads_summary(text, {"monto_cuota": amount}) is expected
+
+
+async def test_callback_tells_the_agent_to_hang_up(logic):
+    """En F5 se despidió tras programar la llamada y la dejó abierta."""
+    for _ in range(2):  # también si ya estaba programada
+        result = await logic.schedule_callback_logic(in_days(1), "Evaluar")
+        assert "end_call" in result["siguiente_paso"]
