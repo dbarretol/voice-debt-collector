@@ -142,7 +142,7 @@ Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (
 
    Con voz, mejor con auriculares: si el micrófono capta al agente, este puede interrumpirse solo. Para salir de la consola, Ctrl+C.
 
-En la página web el deudor se elige de una lista. En la consola y el Playground, con `agent.demo_debtor_id` en `src/config.yaml`. La [guía de pruebas manuales](docs/pruebas-manuales.md) tiene casos para probar.
+En la página web el deudor se elige de una lista. En la consola y el Playground, con `agent.demo_debtor_id` en `src/config.yaml`. La [guía de pruebas manuales](docs/pruebas-manuales.md) tiene casos para probar, y el [guion de la demo](docs/guion-demo.md), los pasos para mostrarla.
 
 ### Deudores de prueba
 
@@ -184,7 +184,14 @@ gcloud auth application-default set-quota-project TU_PROYECTO
 
 ### Gemini
 
-Se elige con `google.llm.auth`. Si el modo elegido falla, el agente no cambia al otro por su cuenta.
+Se elige con `google.llm.auth`. Para usar Vertex sin editar la configuración, en esa ejecución:
+
+```bash
+uv run python scripts/start.py --vertex      # agente y página
+uv run python -m src.diagnostics --vertex    # solo comprobar la conexión
+```
+
+Si el modo elegido falla, el agente no cambia al otro por su cuenta.
 
 | | `api_key` (por defecto) | `vertex` |
 |---|---|---|
@@ -267,6 +274,7 @@ Gemini no escribe en la base de datos: usa estas herramientas, que validan cada 
 │   ├── session_log.py       # log de cada sesión (consola o dev)
 │   ├── diagnostics.py       # comprobador de conexiones
 │   ├── config.yaml          # configuración
+│   ├── config.py            # la lee y aplica --vertex
 │   └── providers/           # STT, TTS y LLM de cada proveedor
 ├── frontend/                # página web (Next.js): elegir deudor, llamada y constancia
 ├── scripts/
@@ -276,6 +284,7 @@ Gemini no escribe en la base de datos: usa estas herramientas, que validan cada 
 ├── data/
 │   └── seed.sql             # tablas y deudores ficticios (la base se genera)
 ├── docs/
+│   ├── guion-demo.md        # pasos para mostrar la demo
 │   ├── pruebas-manuales.md  # cómo probar el agente hablando con él
 │   └── voces/               # muestras de cada voz
 └── tests/                   # pruebas automáticas
@@ -303,7 +312,7 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - **La página dice «No hay deudores de prueba».** Falta `data/deudores.db`: crearla con `uv run python scripts/reset_db.py`.
 - **La página dice «El agente no respondió».** El agente no está en marcha o no se registró en LiveKit: arrancar con `uv run python scripts/start.py` y esperar `registered worker` en las líneas `[agente]`.
 - **`pnpm` no se reconoce como comando.** Instalarlo con `npm install -g pnpm@9.15.9`, o anteponer `npx pnpm@9.15.9` a cada comando.
-- **El agente tarda mucho en responder.** Con la API key gratuita es normal en horas de carga. Con `auth: vertex` responde en 2 a 5 s.
+- **El agente tarda mucho en responder.** Con la API key gratuita es normal en horas de carga. Con Vertex (`--vertex`) responde en 2 a 5 s.
 - **STT de Google: idioma o modelo no admitido.** `latest_long` y `latest_short` no admiten `es-419`: usar `chirp_2` o `chirp_3`. Son modelos regionales, así que `google.stt_location` debe ser una región, por ejemplo `us-central1`.
 - **TTS de Google: «only Chirp 3: HD voices are supported for streaming synthesis».** El agente sintetiza en streaming, y eso solo lo admiten las voces Chirp 3 HD (`es-US-Chirp3-HD-*`).
 - **Gemini: modelo no encontrado (404) aunque aparece en la lista.** Algunos modelos en vista previa se listan, pero el proyecto no tiene acceso. Usar un modelo estable.

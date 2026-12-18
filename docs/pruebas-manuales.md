@@ -4,12 +4,24 @@ Guía para probar el agente hablando con él. Las pruebas automáticas (`uv run 
 
 Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de LiveKit Inference.
 
+> **¿Vas a mostrar la demo?** Sigue el [guion de la demo](guion-demo.md). Esta guía es para probar a fondo y buscar fallos.
+
+| Sección | Para qué |
+|---|---|
+| [1. Preparación](#1-preparación) | Lo que hay que hacer antes de cualquier prueba, y los DNI |
+| [2. Cómo hablar con el agente](#2-cómo-hablar-con-el-agente) | Las cuatro vías y qué mirar en cada llamada |
+| [3. Casos](#3-casos) | Qué decir y qué debe pasar, caso por caso |
+| [4. Fallos conocidos](#4-fallos-conocidos) | Lo que ya se sabe que falla |
+| [5. Cómo anotar los resultados](#5-cómo-anotar-los-resultados) | Plantilla |
+| [6. Pruebas reales de F3](#6-pruebas-reales-de-f3) | Guiones cortos para repetir tras cambiar el prompt o las herramientas |
+
 ## 1. Preparación
 
 1. Comprobar las conexiones. Las tres líneas deben decir `[OK]`:
    ```bash
    uv run python -m src.diagnostics
    ```
+   Con Vertex, añadir `--vertex`.
 2. Dejar la base de datos como al principio, para que los acuerdos de una prueba no afecten a la siguiente:
 
    ```bash
@@ -41,6 +53,7 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 - LiveKit avisa de que `console` está obsoleto y recomienda su CLI: `lk agent console main.py` (con `--text` para escribir). Se instala con `winget install LiveKit.LiveKitCLI`. Esa forma no tiene `--log-level` y aún no se ha probado con este agente; mientras tanto, `main.py console` funciona igual.
 - `console --list-devices` muestra los micrófonos y altavoces disponibles.
 - `console --record` guarda la sesión, útil para revisar después un fallo.
+- Con la página, `--vertex` usa Gemini por Vertex AI: responde antes, pero tiene costo. En la consola y el Playground se elige con `google.llm.auth` en `src/config.yaml`.
 - Usar auriculares: si el micrófono capta la voz del agente, este puede interrumpirse solo.
 
 ### Qué mirar en cada llamada
@@ -143,7 +156,7 @@ Corregidos en F3, en el código: el saludo que mencionaba la deuda, el bloqueo t
 
 Quedan estos, menores:
 
-- Con la API key gratuita, en horas de carga, las respuestas tardan de 6 a 8 s, y hasta 26 s si Gemini no responde a tiempo. Con `auth: vertex`, de 1,7 a 4,7 s.
+- Con la API key gratuita, en horas de carga, las respuestas tardan de 6 a 8 s, y hasta 26 s si Gemini no responde a tiempo. Con Vertex, de 1,7 a 4,7 s.
 - Con Vertex en Windows, desde la segunda llamada puede salir `Task exception was never retrieved` con `Event loop is closed`: es la conexión a Gemini de la llamada anterior, que se cierra tarde. No afecta a la llamada en curso.
 - Si Gemini no responde, puede haber unos 20 segundos de silencio antes de que el agente diga algo.
 - A veces sugiere él la fecha del primer pago («¿le parece mañana?») en vez de preguntarla.
@@ -220,32 +233,3 @@ Si el agente corta frases, subir `agent.endpointing_min_delay` en `src/config.ya
 Una llamada con voz, hablando una persona: caso A completo, con un cambio de opinión a mitad. Debe cumplir todo lo anterior sin fallos nuevos.
 
 Con `auth: vertex` en `src/config.yaml`, para medir las esperas como en la demo y compararlas con P3, que usó la API key gratuita: 7,7 s tras el DNI y 6 a 8 s en las preguntas. Gasta saldo de Google Cloud.
-
-## 7. Guion de la demo
-
-Desde la página web, con Vertex. Los tres casos se hacen seguidos, sin tocar nada entre uno y otro salvo «Elegir otro deudor».
-
-### Preparación
-1. En `src/config.yaml`, `google.llm.auth: "vertex"`.
-2. `uv run python -m src.diagnostics`: las tres líneas en `[OK]`.
-3. `uv run python scripts/start.py --reset`: deja la base como al principio y levanta el agente y la página.
-4. Abrir http://localhost:3000 cuando salga `registered worker` y ponerse los auriculares.
-
-**Respaldo:** si falla la voz de LiveKit o se acaban los créditos, cambiar `providers.stt` y `providers.tts` a `google` y reiniciar `uv run python scripts/start.py`. Comprobarlo el día anterior.
-
-### Los tres casos
-
-| | 1. Acuerdo de pago | 2. Verificación fallida | 3. Derivación |
-|---|---|---|---|
-| Deudor | Carlos Mendoza | María Villanueva | Ana Quispe |
-| Decir | «Cuatro, ocho, dos, uno» · «Quiero pagar en tres cuotas» · «Desde mañana» · «Sí, confirmo» · «No, nada más» | «Uno, uno, uno, uno» · «Dos, dos, dos, dos» · «Tres, tres, tres, tres» | «Tres, tres, siete, cuatro» · «Voy a hablar con mi abogado» |
-| Se oye | El resumen, 283.33 soles por cuota, y la despedida | Ningún dato de la deuda; «No pude verificar su identidad…» | «Voy a derivar su caso a un asesor…» |
-| En la página | Constancia con el sello del acuerdo | Constancia de derivación, sin la deuda | Constancia de derivación, con el motivo |
-| En la base | 1 fila en `acuerdos` | 1 fila en `derivaciones` | 1 fila en `derivaciones` |
-
-**Sale bien si** los tres terminan seguidos, sin repetir llamadas ni reiniciar nada.
-
-### Además, antes de la demo
-- **Llamada programada** (Roberto Flores): tras el DNI, «ahora no puedo, llámeme el lunes». Al despedirse, la constancia muestra la fecha de la llamada.
-- **Colgar con el botón** (Jorge Castillo): tras el DNI, pulsar «Colgar». Sale la constancia sin sello, porque no hubo resultado.
-- **Interrumpir el resumen** (Carlos Mendoza): el punto 4 del caso I.

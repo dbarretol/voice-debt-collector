@@ -30,7 +30,7 @@ Parte de la plantilla oficial [`agent-starter-react`](https://github.com/livekit
 Desde la raíz, un solo comando instala las dependencias si faltan y levanta el agente y la página. No hace falta instalar pnpm:
 
 ```bash
-uv run python scripts/start.py            # --reset deja antes la base como al principio
+uv run python scripts/start.py   # --reset: base como al principio; --vertex: Gemini por Vertex AI
 ```
 
 O a mano, con pnpm:
