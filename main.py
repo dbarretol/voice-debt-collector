@@ -43,7 +43,7 @@ from src.expediente import (
 )
 from src.providers.factory import get_providers
 from src.session import CallSession
-from src.session_log import describe_turn, open_session_log
+from src.session_log import describe_overlap, describe_turn, open_session_log
 from src.speech import speak_amounts
 
 # Cargar .env antes de leer cualquier variable de entorno.
@@ -291,6 +291,10 @@ async def entrypoint(ctx: JobContext) -> None:
                 interrupted=getattr(item, "interrupted", False),
             )
         )
+
+    @agent_session.on("overlapping_speech")
+    def _overlapping_speech(ev):
+        logger.info(describe_overlap(ev.is_interruption, ev.agent_ended))
 
     @agent_session.on("agent_state_changed")
     def _agent_state(ev):

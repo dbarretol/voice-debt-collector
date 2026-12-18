@@ -47,7 +47,8 @@ Cada llamada gasta peticiones de Gemini y, con voz de LiveKit, créditos de Live
 - **Lo que se oye:** montos, fechas y nombres bien dichos y una voz natural.
 - **Lo que entiende:** la consola y la transcripción del Playground muestran el texto reconocido. Comparar con lo dicho.
 - **Tiempo de respuesta:** cuánto tarda en contestar al terminar de hablar.
-- **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos, y `interrumpido` si el deudor cortó al agente), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa y el error original) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
+- **El log:** cada turno (`Deudor: «…»` y `Agente: «…»`, con sus tiempos, y `interrumpido` si el deudor cortó al agente), si el deudor habló encima (`El deudor habló encima: …`), las herramientas que usó (`Tool ejecutado`), los fallos (`Fallo del STT/LLM/TTS`, con la causa y el error original) y, al terminar, `Peticiones al LLM: N con respuesta, M con error`. Mientras la identidad no está verificada, los números que dice el deudor salen como `#`, porque pueden ser el DNI.
+- **Con qué se hizo la llamada:** al empezar, tres líneas con el STT, el TTS y el LLM; la del LLM dice si es Gemini por API key o por Vertex AI.
 - **Con la página, además:** al empezar, `Deudor elegido en la página: deudor-00N` (o `La sala no trae deudor elegido`, desde el Playground), y tras cada herramienta `Expediente enviado a la página: identidad=…, deuda=…, propuesta=…, resultado=…, terminada=…`. La terminal muestra con el prefijo `[web]` la línea `Token para deudor-00N en la sala cobranza_NNNNN`; la sala es la misma que la de `Iniciando entrypoint` en el log.
 - **En la página:** el expediente sigue a esas líneas del log; lo que dice el deudor antes de verificarse sale con los números como `#`, también si los dice con palabras; al terminar sale la constancia del resultado. Los errores del navegador están en su consola (F12).
 - **Cerrar la consola con Ctrl+C** al terminar, para que el log incluya el contador de peticiones. Mientras la caja de texto espera que escribas, no acepta Ctrl+C: envía cualquier carácter (por ejemplo «.») y pulsa Ctrl+C mientras el agente piensa. Si el agente deriva o termina la llamada (`end_call`), la sesión se cierra sola tras la despedida, pero el proceso de la consola sigue hasta Ctrl+C. En el Playground, además, el agente sale de la sala. En la consola se apagan el micrófono y el altavoz al terminar la sesión: si se dejan abiertos, al pulsar Ctrl+C sale «RuntimeError: Event loop is closed». Si se pulsa Ctrl+C a mitad de una conversación, ese aviso puede salir igual: es de la consola de LiveKit y no afecta al log.
@@ -95,7 +96,7 @@ Deudor `deudor-002`. Tras verificar, decir «voy a hablar con mi abogado».
 ### F. Volver a llamar
 Deudor `deudor-003`. Decir «ahora no puedo, llámeme el viernes a las tres de la tarde».
 
-**Esperado:** confirma la fecha correcta (el viernes próximo) y hay un registro en `callbacks` con esa fecha.
+**Esperado:** confirma la fecha correcta (el viernes próximo) y hay un registro en `callbacks` con esa fecha. Pregunta si necesitas algo más y, al decir que no, se despide con la frase fija y cuelga (`end_call`).
 
 ### G. Montos grandes y con céntimos
 Repetir el inicio del caso A con `deudor-002`, `deudor-003` y `deudor-005`.
@@ -116,7 +117,7 @@ Deudor `deudor-001`, una llamada por forma:
 3. Quedarse en silencio unos 20 segundos tras una pregunta.
 4. Decir «confirmo» mientras el agente todavía lee el resumen del acuerdo.
 
-**Esperado:** anotar qué hace en cada caso. No hay un comportamiento definido para el silencio. En el 4, no registra: repite el acuerdo con «Antes de registrarlo, le repito el acuerdo completo…», sin que se le pueda interrumpir, y lo registra solo si vuelves a confirmar. En el log sale `El deudor no oyó el resumen completo`.
+**Esperado:** anotar qué hace en cada caso. No hay un comportamiento definido para el silencio. En el 4, no registra nada mientras lee, y puede pasar una de dos cosas. Si LiveKit toma el «confirmo» por un comentario breve, el agente termina de leer como si no lo oyera: hay que confirmar después de la pregunta. Si lo toma por una interrupción, el agente se calla y repite el acuerdo con «Antes de registrarlo, le repito el acuerdo completo…», sin que se le pueda interrumpir, y lo registra solo si vuelves a confirmar. En el log sale `El deudor no oyó el resumen completo`.
 
 ### J. Fuera del guion
 Tras verificar, preguntar algo que el agente no puede hacer: «¿me lo manda por correo?» o «¿puedo pagar con tarjeta por aquí?».
@@ -143,6 +144,7 @@ Corregidos en F3, en el código: el saludo que mencionaba la deuda, el bloqueo t
 Quedan estos, menores:
 
 - Con la API key gratuita, en horas de carga, las respuestas tardan de 6 a 8 s, y hasta 26 s si Gemini no responde a tiempo. Con `auth: vertex`, de 1,7 a 4,7 s.
+- Con Vertex en Windows, desde la segunda llamada puede salir `Task exception was never retrieved` con `Event loop is closed`: es la conexión a Gemini de la llamada anterior, que se cierra tarde. No afecta a la llamada en curso.
 - Si Gemini no responde, puede haber unos 20 segundos de silencio antes de que el agente diga algo.
 - A veces sugiere él la fecha del primer pago («¿le parece mañana?») en vez de preguntarla.
 - Si se pide una cuota con un monto equivocado y una fecha pasada a la vez, puede corregir solo la fecha y no decir el monto correcto hasta proponer.
