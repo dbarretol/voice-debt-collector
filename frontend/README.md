@@ -22,10 +22,18 @@ Parte de la plantilla oficial [`agent-starter-react`](https://github.com/livekit
 
 - Node 24 o posterior: la lista de deudores se lee con `node:sqlite`.
 - La base de prueba creada (`uv run python scripts/reset_db.py`, desde la raíz).
-- pnpm 9: `npm install -g pnpm@9.15.9`. Node 26 ya no trae `corepack`. Sin instalarlo, se puede anteponer `npx pnpm@9.15.9` a cada comando.
+- pnpm 9, solo para usar la página a mano: `npm install -g pnpm@9.15.9`. Node 26 ya no trae `corepack`. Sin instalarlo, se puede anteponer `npx pnpm@9.15.9` a cada comando.
 - El `.env` de la raíz del repo, con las claves de LiveKit. La página usa el mismo archivo que el agente.
 
 ## Uso
+
+Desde la raíz, un solo comando instala las dependencias si faltan y levanta el agente y la página. No hace falta instalar pnpm:
+
+```bash
+uv run python scripts/start.py   # --reset: base como al principio; --vertex: Gemini por Vertex AI
+```
+
+O a mano, con pnpm:
 
 ```bash
 cd frontend

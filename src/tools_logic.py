@@ -1,9 +1,11 @@
 import asyncio
 import logging
+import re
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
 
 from src.dates import format_date
+from src.speech import amounts_to_words
 
 logger = logging.getLogger("agente-cobranzas")
 
@@ -39,6 +41,34 @@ def describe_plan(tipo_plan: str, monto_cuota: float, num_cuotas: int, fecha_pri
             f"la primera, el {fecha}"
         )
     return f"{PLAN_NAMES[tipo_plan]} de {monto_cuota:.2f} soles, el {fecha}"
+
+
+# En F5 el agente se despidió tras programar una llamada, pero no colgó.
+AFTER_CALLBACK = (
+    "Confirma la fecha y pregunta si necesita algo más, sin despedirte. Si no necesita nada "
+    "o se despide, invoca end_call."
+)
+
+# La pregunta con la que termina el resumen: «¿Confirma este acuerdo?», «¿Me lo confirma?».
+_CONFIRM_QUESTION = re.compile(r"¿[^?]*\bconfirm", re.IGNORECASE)
+
+
+def reads_summary(text: str, plan: dict) -> bool:
+    """Si en `text` se dice el monto del acuerdo y se llega a preguntar si lo confirma.
+
+    De una frase interrumpida, LiveKit guarda solo lo que se alcanzó a oír: si no llega
+    a la pregunta, que va al final, el deudor no oyó el resumen completo.
+    """
+    if not _CONFIRM_QUESTION.search(text):
+        return False
+    # «10,837.50» y «283,33» sin separadores: 1083750 y 28333. Sin céntimos vale «850».
+    said = re.findall(r"\d+", re.sub(r"(?<=\d)[.,](?=\d)", "", text))
+    amount = f"{plan['monto_cuota']:.2f}"
+    whole, cents = amount.split(".")
+    if whole + cents in said or (cents == "00" and whole in said):
+        return True
+    # Gemini a veces escribe el monto con letras: «setecientos veintidós soles con…».
+    return amounts_to_words(f"{amount} soles") in text.lower()
 
 
 def _now_iso() -> str:
@@ -271,6 +301,16 @@ class CobranzaToolsLogic:
             )
         return result
 
+    def repeat_summary(self, user_turn: int) -> str:
+        """Texto para leer otra vez el acuerdo pendiente. Exige una respuesta nueva del deudor."""
+        plan = self.session.pending_plan
+        plan["turn"] = user_turn
+        plan["read_in_full"] = True
+        resumen = describe_plan(
+            plan["tipo_plan"], plan["monto_cuota"], plan["num_cuotas"], plan["fecha_primer_pago"]
+        )
+        return f"Antes de registrarlo, le repito el acuerdo completo: {resumen}. ¿Lo confirma?"
+
     async def confirm_payment_plan_logic(self, user_turn: int) -> dict:
         """Registra el acuerdo pendiente, si el deudor ya pudo responder a la propuesta."""
         error = self._closed_error()
@@ -456,7 +496,12 @@ class CobranzaToolsLogic:
         if duplicate:
             logger.info("schedule_callback: Duplicado detectado (id=%s), omitiendo inserción.", duplicate[0])
             self.session.callback = {"fecha": fecha, "motivo": motivo}
-            return {"status": "ok", "callback_id": duplicate[0], "duplicate": True}
+            return {
+                "status": "ok",
+                "callback_id": duplicate[0],
+                "duplicate": True,
+                "siguiente_paso": AFTER_CALLBACK,
+            }
 
         def _insert():
             conn = sqlite3.connect(self.db_path)
@@ -474,7 +519,11 @@ class CobranzaToolsLogic:
 
         callback_id = await asyncio.to_thread(_insert)
         self.session.callback = {"fecha": fecha, "motivo": motivo}
-        return {"status": "ok", "callback_id": callback_id}
+        return {
+            "status": "ok",
+            "callback_id": callback_id,
+            "siguiente_paso": AFTER_CALLBACK,
+        }
 
     async def escalate_to_human_logic(self, motivo: str) -> dict:
         """Deriva la llamada a un asesor humano y guarda el motivo.

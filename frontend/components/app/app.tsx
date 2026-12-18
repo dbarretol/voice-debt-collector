@@ -13,7 +13,7 @@ import type { Deudor } from '@/lib/expediente';
 type Fase = 'elegir' | 'llamada' | 'constancia';
 
 const AGENTE_NO_RESPONDE =
-  'El agente no respondió. Compruebe que está en marcha con pnpm dev:all y vuelva a llamar.';
+  'El agente no respondió. Compruebe en la terminal que está en marcha y vuelva a llamar.';
 
 function mensajeDeError(error: unknown): string {
   if (error instanceof Error && error.name === 'NotAllowedError') {
