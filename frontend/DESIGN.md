@@ -128,7 +128,7 @@ El paso Resultado se convierte en una constancia:
 
 - **Idioma y voz:** español, voz activa, en tipo oración. El idioma de la página es `lang="es"`.
 - **Botones:** dicen lo que hacen y mantienen el nombre en todo el flujo: «Llamar a Ana Quispe», «Colgar», «Llamar de nuevo».
-- **Errores:** dicen qué pasó y qué hacer, sin disculpas. Por ejemplo: «No se pudo conectar con el agente. Compruebe que está en marcha con `pnpm dev:all`.»
+- **Errores:** dicen qué pasó y qué hacer, sin disculpas. Por ejemplo: «El agente no respondió. Compruebe en la terminal que está en marcha y vuelva a llamar.»
 - **Sin marca de LiveKit en la cabecera:** se cita en el pie como tecnología usada.
 
 ## Accesibilidad

@@ -187,7 +187,7 @@ Las reglas que aplica el código se prueban con `uv run pytest`, sin gastar nada
 - **En texto siempre que se pueda** (`main.py console --text --log-level info`): no usa reconocimiento ni síntesis de voz, así que no gasta créditos de LiveKit.
 - Antes de cada conversación, dejar la base como al principio ([sección 1](#1-preparación)).
 - Anotar el contador `Peticiones al LLM` del final del log y el nombre del archivo de log.
-- No lanzar dos pruebas a la vez: `gemini-3.5-flash-lite` con API key admite 15 peticiones por minuto y 500 al día. Si aparece un error 429, parar y seguir otro día o cambiar a `auth: vertex`.
+- No lanzar dos pruebas a la vez: `gemini-3.5-flash-lite` con API key admite 15 peticiones por minuto y 500 al día. Si aparece un error 429, parar y seguir otro día o usar Vertex.
 
 | Momento | Cuándo | Conversaciones | Peticiones (aprox.) |
 |---|---|---|---|

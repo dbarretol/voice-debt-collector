@@ -79,11 +79,12 @@ flowchart TD
     H -- No --> Z[Despedida y fin de la llamada]
     C -. Menciona abogado o demanda .-> X
     C -. Pide que lo llamen otro día .-> CB[(Llamada programada)]
+    CB --> H
 ```
 
 ### Cómo se registra un acuerdo
 
-Un acuerdo se guarda en dos pasos, para que Gemini no lo registre sin la respuesta del deudor: la propuesta no guarda nada, y la confirmación solo se acepta en un turno posterior.
+Un acuerdo se guarda en dos pasos, para que Gemini no lo registre sin la respuesta del deudor: la propuesta no guarda nada, y la confirmación solo se acepta en un turno posterior y si el deudor oyó el resumen completo. Si lo interrumpió, el agente se lo repite y vuelve a preguntar.
 
 ```mermaid
 sequenceDiagram
@@ -112,7 +113,7 @@ sequenceDiagram
 - Una cuenta de [LiveKit Cloud](https://cloud.livekit.io): su plan gratuito incluye la voz de LiveKit Inference.
 - Una API key de Gemini, creada en [AI Studio](https://aistudio.google.com/apikey). La capa gratuita basta para probar.
 
-Para la página web, además, Node 24 o posterior y pnpm 9 (`npm install -g pnpm@9.15.9`).
+Para la página web, además, [Node.js](https://nodejs.org) 24 o posterior.
 
 Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (ver [Configuración](#configuración)).
 
@@ -135,9 +136,9 @@ Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (
 
    | Vía | Comando |
    |---|---|
+   | Página web | `uv run python scripts/start.py` levanta el agente y la página; abrir http://localhost:3000 cuando salga `registered worker` (ver [`frontend/README.md`](frontend/README.md)) |
    | Consola, con voz | `uv run python main.py console --log-level info` |
    | Consola, escribiendo | `uv run python main.py console --text --log-level info` |
-   | Página web | `uv run python scripts/start.py` levanta el agente y la página; abrir http://localhost:3000 (ver [`frontend/README.md`](frontend/README.md)) |
    | LiveKit Cloud | `uv run python main.py dev` y abrir el [Playground](https://agents-playground.livekit.io) con el mismo proyecto |
 
    Con voz, mejor con auriculares: si el micrófono capta al agente, este puede interrumpirse solo. Para salir de la consola, Ctrl+C.
@@ -250,7 +251,7 @@ Gemini no escribe en la base de datos: usa estas herramientas, que validan cada 
 | `get_debt_info` | Vuelve a leer la deuda. |
 | `calculate_discount` | Calcula el pago total con otro porcentaje de descuento. |
 | `propose_payment_plan` | Valida el acuerdo y devuelve un resumen para leérselo al deudor. No lo registra. |
-| `confirm_payment_plan` | Registra el acuerdo propuesto, solo en un turno posterior a la propuesta. |
+| `confirm_payment_plan` | Registra el acuerdo propuesto, solo en un turno posterior a la propuesta. Si el deudor no oyó el resumen completo, lo repite en vez de registrar. |
 | `cancel_payment_plan` | Anula el acuerdo de la llamada, propuesto o registrado. |
 | `schedule_callback` | Programa una llamada para otro día, cuando el deudor la pide para decidir. |
 | `escalate_to_human` | Guarda el motivo en `derivaciones`, se despide con una frase fija y termina la llamada. |
@@ -311,7 +312,7 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - **El agente no encuentra al deudor en el Playground.** El Playground crea salas con nombres al azar y no dice qué deudor elegir; por eso usa `agent.demo_debtor_id`. La página web sí lo manda.
 - **La página dice «No hay deudores de prueba».** Falta `data/deudores.db`: crearla con `uv run python scripts/reset_db.py`.
 - **La página dice «El agente no respondió».** El agente no está en marcha o no se registró en LiveKit: arrancar con `uv run python scripts/start.py` y esperar `registered worker` en las líneas `[agente]`.
-- **`pnpm` no se reconoce como comando.** Instalarlo con `npm install -g pnpm@9.15.9`, o anteponer `npx pnpm@9.15.9` a cada comando.
+- **`pnpm` no se reconoce como comando.** Solo hace falta para usar la página a mano; `scripts/start.py` funciona sin él. Instalarlo con `npm install -g pnpm@9.15.9`, o anteponer `npx pnpm@9.15.9` a cada comando.
 - **El agente tarda mucho en responder.** Con la API key gratuita es normal en horas de carga. Con Vertex (`--vertex`) responde en 2 a 5 s.
 - **STT de Google: idioma o modelo no admitido.** `latest_long` y `latest_short` no admiten `es-419`: usar `chirp_2` o `chirp_3`. Son modelos regionales, así que `google.stt_location` debe ser una región, por ejemplo `us-central1`.
 - **TTS de Google: «only Chirp 3: HD voices are supported for streaming synthesis».** El agente sintetiza en streaming, y eso solo lo admiten las voces Chirp 3 HD (`es-US-Chirp3-HD-*`).
@@ -327,7 +328,7 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - **Fallos de Gemini:** si corta una respuesta, el agente se disculpa y repite la frase. Si no responde, dice una frase fija.
 - **Fin de la llamada:** al derivar o con `end_call`, el agente dice una despedida fija y cierra la sesión. En LiveKit Cloud sale de la sala; en la consola apaga el micrófono y el altavoz.
 - **Logs:** cada turno queda en el log con sus tiempos y, al final, el número de peticiones a Gemini. Los números que dice el deudor se ocultan hasta verificarlo, y los dígitos del DNI nunca se escriben. Cada sesión se guarda además en `logs/`, fuera de Git: `consola-AAAA-MM-DD_HH-MM-SS.log` con `console` y `dev-AAAA-MM-DD_HH-MM-SS.log` con `dev`.
-- **Arranque:** `main.py` comprueba antes de empezar que están las variables que necesitan los proveedores elegidos. El deudor y los proveedores se cargan en paralelo.
+- **Arranque:** `main.py` comprueba antes de empezar que están las variables que necesitan los proveedores elegidos. Los módulos se cargan antes de aceptar llamadas, para que la primera no espere. En cada llamada, el deudor y los proveedores se cargan en paralelo.
 
 ---
 
