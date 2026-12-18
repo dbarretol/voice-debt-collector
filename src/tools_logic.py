@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
 
@@ -39,6 +40,25 @@ def describe_plan(tipo_plan: str, monto_cuota: float, num_cuotas: int, fecha_pri
             f"la primera, el {fecha}"
         )
     return f"{PLAN_NAMES[tipo_plan]} de {monto_cuota:.2f} soles, el {fecha}"
+
+
+# La pregunta con la que termina el resumen: «¿Confirma este acuerdo?», «¿Me lo confirma?».
+_CONFIRM_QUESTION = re.compile(r"¿[^?]*\bconfirm", re.IGNORECASE)
+
+
+def reads_summary(text: str, plan: dict) -> bool:
+    """Si en `text` se dice el monto del acuerdo y se llega a preguntar si lo confirma.
+
+    De una frase interrumpida, LiveKit guarda solo lo que se alcanzó a oír: si no llega
+    a la pregunta, que va al final, el deudor no oyó el resumen completo.
+    """
+    if not _CONFIRM_QUESTION.search(text):
+        return False
+    # «10,837.50» y «283,33» sin separadores: 1083750 y 28333. Sin céntimos vale «850».
+    said = re.findall(r"\d+", re.sub(r"(?<=\d)[.,](?=\d)", "", text))
+    amount = f"{plan['monto_cuota']:.2f}"
+    whole, cents = amount.split(".")
+    return whole + cents in said or (cents == "00" and whole in said)
 
 
 def _now_iso() -> str:
@@ -270,6 +290,16 @@ class CobranzaToolsLogic:
                 "sin descuento. Dile al deudor el monto correcto, sin mencionar herramientas."
             )
         return result
+
+    def repeat_summary(self, user_turn: int) -> str:
+        """Texto para leer otra vez el acuerdo pendiente. Exige una respuesta nueva del deudor."""
+        plan = self.session.pending_plan
+        plan["turn"] = user_turn
+        plan["read_in_full"] = True
+        resumen = describe_plan(
+            plan["tipo_plan"], plan["monto_cuota"], plan["num_cuotas"], plan["fecha_primer_pago"]
+        )
+        return f"Antes de registrarlo, le repito el acuerdo completo: {resumen}. ¿Lo confirma?"
 
     async def confirm_payment_plan_logic(self, user_turn: int) -> dict:
         """Registra el acuerdo pendiente, si el deudor ya pudo responder a la propuesta."""

@@ -2,10 +2,10 @@ import logging
 from collections.abc import AsyncIterable
 from datetime import datetime
 
-from livekit.agents import Agent, APIError, RunContext, function_tool, llm
+from livekit.agents import Agent, APIError, RunContext, ToolResult, function_tool, llm
 from src.prompt import build_system_prompt
 from src.session import CallSession
-from src.tools_logic import CobranzaToolsLogic
+from src.tools_logic import CobranzaToolsLogic, reads_summary
 
 logger = logging.getLogger("agente-cobranzas")
 
@@ -145,7 +145,34 @@ class CobranzaAgent(Agent):
     @function_tool()
     async def confirm_payment_plan(self, context: RunContext):
         """Registra el acuerdo propuesto. Úsala solo cuando el deudor confirmó el resumen."""
-        return await self.logic.confirm_payment_plan_logic(self._user_turns())
+        plan = self.call_session.pending_plan
+        turn = self._user_turns()
+        closed = self.call_session.call_ended or self.call_session.escalated
+        if plan and not closed and turn > plan["turn"] and not self._summary_heard(plan):
+            logger.warning("El deudor no oyó el resumen completo: se repite antes de registrar")
+            # Lo dice el código y sin interrupciones: así se oye entero y se repite solo una vez.
+            self.session.say(self.logic.repeat_summary(turn), allow_interruptions=False)
+            return ToolResult(
+                {
+                    "status": "error",
+                    "error": "No se registró: el deudor interrumpió el resumen. Ya se le está "
+                    "repitiendo. Si confirma, invoca confirm_payment_plan otra vez.",
+                },
+                reply_required=False,
+            )
+        return await self.logic.confirm_payment_plan_logic(turn)
+
+    def _summary_heard(self, plan: dict) -> bool:
+        """Si el deudor oyó el resumen del acuerdo pendiente hasta la pregunta final."""
+        if plan.get("read_in_full"):
+            return True
+        for item in reversed(self.chat_ctx.items):
+            if item.type == "function_call_output" and item.name == "propose_payment_plan":
+                return False
+            if item.type == "message" and item.role == "assistant":
+                if reads_summary(item.text_content or "", plan):
+                    return True
+        return False
 
     @function_tool()
     async def cancel_payment_plan(self, context: RunContext):
