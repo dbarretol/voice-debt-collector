@@ -11,7 +11,6 @@ import logging
 import os
 import sys
 
-import yaml
 from dotenv import load_dotenv
 from livekit import agents
 from livekit.agents import (
@@ -28,6 +27,7 @@ from livekit.agents import (
 from livekit.plugins import noise_cancellation, silero
 
 from src.agent import CobranzaAgent
+from src.config import load_config
 from src.diagnostics import (
     LLMMonitor,
     log_errors,
@@ -62,12 +62,6 @@ REQUIRED_ENV_VARS = [
     "LIVEKIT_API_KEY",
     "LIVEKIT_API_SECRET",
 ]
-
-
-def load_config(path: str = "src/config.yaml") -> dict:
-    """Lee config.yaml con pyyaml y retorna el dict de configuración."""
-    with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
 
 
 def validate_env_vars(providers) -> bool:
