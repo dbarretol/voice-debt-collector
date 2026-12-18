@@ -42,6 +42,12 @@ def describe_plan(tipo_plan: str, monto_cuota: float, num_cuotas: int, fecha_pri
     return f"{PLAN_NAMES[tipo_plan]} de {monto_cuota:.2f} soles, el {fecha}"
 
 
+# En F5 el agente se despidió tras programar una llamada, pero no colgó.
+AFTER_CALLBACK = (
+    "Confirma la fecha y pregunta si necesita algo más, sin despedirte. Si no necesita nada "
+    "o se despide, invoca end_call."
+)
+
 # La pregunta con la que termina el resumen: «¿Confirma este acuerdo?», «¿Me lo confirma?».
 _CONFIRM_QUESTION = re.compile(r"¿[^?]*\bconfirm", re.IGNORECASE)
 
@@ -486,7 +492,12 @@ class CobranzaToolsLogic:
         if duplicate:
             logger.info("schedule_callback: Duplicado detectado (id=%s), omitiendo inserción.", duplicate[0])
             self.session.callback = {"fecha": fecha, "motivo": motivo}
-            return {"status": "ok", "callback_id": duplicate[0], "duplicate": True}
+            return {
+                "status": "ok",
+                "callback_id": duplicate[0],
+                "duplicate": True,
+                "siguiente_paso": AFTER_CALLBACK,
+            }
 
         def _insert():
             conn = sqlite3.connect(self.db_path)
@@ -504,7 +515,11 @@ class CobranzaToolsLogic:
 
         callback_id = await asyncio.to_thread(_insert)
         self.session.callback = {"fecha": fecha, "motivo": motivo}
-        return {"status": "ok", "callback_id": callback_id}
+        return {
+            "status": "ok",
+            "callback_id": callback_id,
+            "siguiente_paso": AFTER_CALLBACK,
+        }
 
     async def escalate_to_human_logic(self, motivo: str) -> dict:
         """Deriva la llamada a un asesor humano y guarda el motivo.

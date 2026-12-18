@@ -167,6 +167,9 @@ async def entrypoint(ctx: JobContext) -> None:
     # Crear STT, TTS y LLM en paralelo con la consulta del deudor: las credenciales
     # de Google tardan en resolverse y así no retrasan el inicio de la sesión.
     stt_provider, tts_provider, llm_provider = get_providers(config)
+    # También en cada llamada: las líneas del arranque no llegan al archivo de log.
+    for label, provider in (("STT", stt_provider), ("TTS", tts_provider), ("LLM", llm_provider)):
+        logger.info("%s: %s", label, provider.describe())
 
     stt, tts, llm, _ = await asyncio.gather(
         asyncio.to_thread(stt_provider.create),

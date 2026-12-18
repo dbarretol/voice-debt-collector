@@ -76,3 +76,16 @@ def describe_turn(
         notes.append("interrumpido")
     suffix = f" ({', '.join(notes)})" if notes else ""
     return f"{who}: «{text}»{suffix}"
+
+
+def describe_overlap(is_interruption: bool, agent_ended: bool) -> str:
+    """Qué hizo el agente cuando el deudor habló encima. LiveKit decide si es una interrupción.
+
+    Si la toma por un comentario breve («sí», «ajá»), el agente sigue y ese texto se
+    descarta: sin esta línea, no queda nada en el log.
+    """
+    if is_interruption:
+        return "El deudor habló encima: el agente se calló"
+    if agent_ended:
+        return "El deudor habló encima justo cuando el agente terminaba"
+    return "El deudor habló encima: LiveKit no lo tomó como interrupción y el agente siguió"
