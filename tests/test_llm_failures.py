@@ -56,6 +56,7 @@ async def test_cut_after_a_tool_call_does_not_repeat_it(session, config, query):
         "num_cuotas": 3,
         "fecha_primer_pago": date.today().isoformat(),
         "turn": 0,
+        "read_in_full": True,
     }
     fake, said = await talk(
         session,

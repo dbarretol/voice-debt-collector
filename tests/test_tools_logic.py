@@ -5,6 +5,8 @@ from datetime import date, timedelta
 
 import pytest
 
+from src.tools_logic import reads_summary
+
 
 def in_days(days: int) -> str:
     return (date.today() + timedelta(days=days)).isoformat()
@@ -438,3 +440,24 @@ async def test_nothing_is_registered_after_escalating(verified, query):
         assert "derivó" in result["error"]
     assert query("SELECT * FROM acuerdos") == []
     assert query("SELECT * FROM callbacks") == []
+
+
+@pytest.mark.parametrize(
+    ("amount", "text", "expected"),
+    [
+        # Frases reales de las pruebas con voz.
+        (10837.5, "Un pago total de 10,837.50 soles para mañana, viernes 18 de", False),
+        (10837.5, "Un pago total de 10,837.50 soles, el viernes 18. ¿Confirma este acuerdo?", True),
+        (23800.0, "Pago total de 23,800 soles, el sábado 19. ¿Me confirma este acuerdo?", True),
+        (850.0, "Una promesa de pago por 850.00 soles para el domingo 27. ¿Lo confirma?", True),
+        (283.33, "Serían 3 cuotas de 283,33 soles desde hoy. ¿Lo confirma?", True),
+        # Se cortó dentro de la pregunta: el resumen ya se había oído.
+        (283.33, "Serían 3 cuotas de 283.33 soles desde hoy. ¿Me confirma", True),
+        # Pregunta sin el resumen, u otro monto.
+        (283.33, "¿Confirma el acuerdo?", False),
+        (283.33, "Serían 6 cuotas de 141.67 soles. ¿Lo confirma?", False),
+        (283.33, "Le confirmo el resumen: 3 cuotas de 283.33 soles", False),
+    ],
+)
+def test_reads_summary(amount, text, expected):
+    assert reads_summary(text, {"monto_cuota": amount}) is expected

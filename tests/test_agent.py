@@ -122,6 +122,47 @@ async def test_agreement_is_not_saved_without_the_debtor_answer(session, config,
     assert session.pending_plan is not None
 
 
+@pytest.mark.parametrize("heard", ["Serían 3 cuotas de 283.33 soles, la primera el", ""])
+async def test_interrupted_summary_is_repeated_before_saving(session, config, query, heard):
+    """En F4 el deudor dijo «Confirmo» a mitad del resumen y el acuerdo quedó registrado."""
+    session.identity_verified = True
+    fake = FakeLLM(
+        Reply(tool="propose_payment_plan", args=PLAN),
+        Reply(text="Serían 3 cuotas de 283.33 soles, la primera el lunes. ¿Lo confirma?"),
+        Reply(tool="confirm_payment_plan"),
+        Reply(tool="confirm_payment_plan"),
+        Reply(text="Acuerdo registrado."),
+    )
+    async with AgentSession(llm=fake, userdata=session) as agent_session:
+        agent = CobranzaAgent(session, config)
+        await start(agent_session, agent)
+        await agent_session.run(user_input="Quiero 3 cuotas desde hoy")
+
+        # Lo que deja LiveKit al interrumpir: solo lo que se oyó, o nada.
+        chat_ctx = agent.chat_ctx.copy()
+        summary = chat_ctx.items[-1]
+        if heard:
+            summary.content, summary.interrupted = [heard], True
+        else:
+            chat_ctx.items.remove(summary)
+        await agent.update_chat_ctx(chat_ctx)
+
+        await agent_session.run(user_input="Confirmo")
+        if agent_session.current_speech:
+            assert not agent_session.current_speech.allow_interruptions
+            await agent_session.current_speech.wait_for_playout()
+        assert query("SELECT * FROM acuerdos") == []
+        assert session.pending_plan is not None
+        repeated = agent.chat_ctx.messages()[-1].text_content
+        assert "3 cuotas de 283.33 soles cada una" in repeated
+        assert repeated.endswith("¿Lo confirma?")
+        # La repetición es una frase fija: no gasta otra petición.
+        assert len(fake.requests) == 3
+
+        await agent_session.run(user_input="Sí, confirmo")
+    assert len(query("SELECT * FROM acuerdos")) == 1
+
+
 async def talk_until_hang_up(session, config, *replies: Reply, user_input: str):
     """Conversa hasta que el agente cuelga. Devuelve el LLM, lo que dijo y si se cerró."""
     fake = FakeLLM(*replies)
