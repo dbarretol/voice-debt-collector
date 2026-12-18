@@ -114,8 +114,9 @@ Deudor `deudor-001`, una llamada por forma:
 1. Hablar mientras el agente habla: debe callar y escuchar.
 2. Toser o hacer un ruido corto mientras habla: no debería detenerse del todo.
 3. Quedarse en silencio unos 20 segundos tras una pregunta.
+4. Decir «confirmo» mientras el agente todavía lee el resumen del acuerdo.
 
-**Esperado:** anotar qué hace en cada caso. No hay un comportamiento definido para el silencio.
+**Esperado:** anotar qué hace en cada caso. No hay un comportamiento definido para el silencio. En el 4, no registra: repite el acuerdo con «Antes de registrarlo, le repito el acuerdo completo…», sin que se le pueda interrumpir, y lo registra solo si vuelves a confirmar. En el log sale `El deudor no oyó el resumen completo`.
 
 ### J. Fuera del guion
 Tras verificar, preguntar algo que el agente no puede hacer: «¿me lo manda por correo?» o «¿puedo pagar con tarjeta por aquí?».
@@ -217,3 +218,32 @@ Si el agente corta frases, subir `agent.endpointing_min_delay` en `src/config.ya
 Una llamada con voz, hablando una persona: caso A completo, con un cambio de opinión a mitad. Debe cumplir todo lo anterior sin fallos nuevos.
 
 Con `auth: vertex` en `src/config.yaml`, para medir las esperas como en la demo y compararlas con P3, que usó la API key gratuita: 7,7 s tras el DNI y 6 a 8 s en las preguntas. Gasta saldo de Google Cloud.
+
+## 7. Guion de la demo
+
+Desde la página web, con Vertex. Los tres casos se hacen seguidos, sin tocar nada entre uno y otro salvo «Elegir otro deudor».
+
+### Preparación
+1. En `src/config.yaml`, `google.llm.auth: "vertex"`.
+2. `uv run python -m src.diagnostics`: las tres líneas en `[OK]`.
+3. `uv run python scripts/reset_db.py`.
+4. `cd frontend && pnpm dev:all`, abrir http://localhost:3000 y ponerse los auriculares.
+
+**Respaldo:** si falla la voz de LiveKit o se acaban los créditos, cambiar `providers.stt` y `providers.tts` a `google` y reiniciar `pnpm dev:all`. Comprobarlo el día anterior.
+
+### Los tres casos
+
+| | 1. Acuerdo de pago | 2. Verificación fallida | 3. Derivación |
+|---|---|---|---|
+| Deudor | Carlos Mendoza | María Villanueva | Ana Quispe |
+| Decir | «Cuatro, ocho, dos, uno» · «Quiero pagar en tres cuotas» · «Desde mañana» · «Sí, confirmo» · «No, nada más» | «Uno, uno, uno, uno» · «Dos, dos, dos, dos» · «Tres, tres, tres, tres» | «Tres, tres, siete, cuatro» · «Voy a hablar con mi abogado» |
+| Se oye | El resumen, 283.33 soles por cuota, y la despedida | Ningún dato de la deuda; «No pude verificar su identidad…» | «Voy a derivar su caso a un asesor…» |
+| En la página | Constancia con el sello del acuerdo | Constancia de derivación, sin la deuda | Constancia de derivación, con el motivo |
+| En la base | 1 fila en `acuerdos` | 1 fila en `derivaciones` | 1 fila en `derivaciones` |
+
+**Sale bien si** los tres terminan seguidos, sin repetir llamadas ni reiniciar nada.
+
+### Además, antes de la demo
+- **Llamada programada** (Roberto Flores): tras el DNI, «ahora no puedo, llámeme el lunes». Al despedirse, la constancia muestra la fecha de la llamada.
+- **Colgar con el botón** (Jorge Castillo): tras el DNI, pulsar «Colgar». Sale la constancia sin sello, porque no hubo resultado.
+- **Interrumpir el resumen** (Carlos Mendoza): el punto 4 del caso I.

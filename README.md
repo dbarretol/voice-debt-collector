@@ -228,7 +228,7 @@ Con un `endpointing_min_delay` más bajo el agente responde antes, pero puede co
   | `promesa_pago` | La deuda completa, sin descuento | 15 días como máximo |
 
 - No se aceptan fechas pasadas. En las cuotas y la promesa, si el monto pedido no cuadra con la deuda, se propone el correcto.
-- Un solo acuerdo por llamada. Se registra solo cuando el deudor confirma la propuesta; para cambiarlo, se anula y se propone otro.
+- Un solo acuerdo por llamada. Se registra solo cuando el deudor confirma la propuesta; si interrumpió el resumen, se le repite completo antes de registrar. Para cambiarlo, se anula y se propone otro.
 - Si el deudor menciona un abogado, una demanda u otra acción legal, la llamada se deriva de inmediato. Después no se registra nada más.
 
 ---
