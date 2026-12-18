@@ -6,11 +6,11 @@ Lanza el worker de LiveKit Agents con:
 """
 
 import asyncio
+import json
 import logging
 import os
 import sys
 
-import yaml
 from dotenv import load_dotenv
 from livekit import agents
 from livekit.agents import (
@@ -27,6 +27,7 @@ from livekit.agents import (
 from livekit.plugins import noise_cancellation, silero
 
 from src.agent import CobranzaAgent
+from src.config import load_config
 from src.diagnostics import (
     LLMMonitor,
     log_errors,
@@ -34,9 +35,15 @@ from src.diagnostics import (
     missing_env_problem,
     shorten_retry_warnings,
 )
+from src.expediente import (
+    EXPEDIENTE_ATTRIBUTE,
+    build_expediente,
+    chosen_debtor,
+    describe_expediente,
+)
 from src.providers.factory import get_providers
 from src.session import CallSession
-from src.session_log import describe_turn, open_session_log
+from src.session_log import describe_overlap, describe_turn, open_session_log
 from src.speech import speak_amounts
 
 # Cargar .env antes de leer cualquier variable de entorno.
@@ -46,18 +53,15 @@ logger = logging.getLogger("agente-cobranzas")
 
 # En la consola el trabajo corre en un hilo del mismo proceso, así que sys.argv sirve.
 CONSOLE_MODE = len(sys.argv) > 1 and sys.argv[1] == "console"
+# En modo dev (la interfaz web) cada llamada corre en otro proceso, pero LiveKit
+# reenvía sus logs a este, así que el archivo de log también las recoge.
+DEV_MODE = len(sys.argv) > 1 and sys.argv[1] == "dev"
 
 REQUIRED_ENV_VARS = [
     "LIVEKIT_URL",
     "LIVEKIT_API_KEY",
     "LIVEKIT_API_SECRET",
 ]
-
-
-def load_config(path: str = "src/config.yaml") -> dict:
-    """Lee config.yaml con pyyaml y retorna el dict de configuración."""
-    with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
 
 
 def validate_env_vars(providers) -> bool:
@@ -143,11 +147,23 @@ async def entrypoint(ctx: JobContext) -> None:
 
     config = load_config()
     deudor_id = config.get("agent", {}).get("demo_debtor_id") or ctx.room.name
+    if not CONSOLE_MODE:
+        # La página web manda el deudor elegido como atributo de quien llama.
+        participant = await ctx.wait_for_participant()
+        chosen = chosen_debtor(participant.attributes, "")
+        if chosen:
+            logger.info("Deudor elegido en la página: %s", chosen)
+            deudor_id = chosen
+        else:
+            logger.info("La sala no trae deudor elegido: se usa %s", deudor_id)
     session = CallSession()
 
     # Crear STT, TTS y LLM en paralelo con la consulta del deudor: las credenciales
     # de Google tardan en resolverse y así no retrasan el inicio de la sesión.
     stt_provider, tts_provider, llm_provider = get_providers(config)
+    # También en cada llamada: las líneas del arranque no llegan al archivo de log.
+    for label, provider in (("STT", stt_provider), ("TTS", tts_provider), ("LLM", llm_provider)):
+        logger.info("%s: %s", label, provider.describe())
 
     stt, tts, llm, _ = await asyncio.gather(
         asyncio.to_thread(stt_provider.create),
@@ -207,6 +223,28 @@ async def entrypoint(ctx: JobContext) -> None:
         userdata=session,
     )
 
+    # --- Expediente para la página web ---
+    max_discount = config["business"]["max_discount_percent"]
+    pending_updates: set[asyncio.Task] = set()
+
+    async def _publish_expediente() -> None:
+        expediente = build_expediente(session, max_discount)
+        try:
+            await ctx.room.local_participant.set_attributes(
+                {EXPEDIENTE_ATTRIBUTE: json.dumps(expediente, ensure_ascii=False)}
+            )
+            logger.info("Expediente enviado a la página: %s", describe_expediente(expediente))
+        except Exception as e:
+            logger.warning("No se pudo enviar el expediente a la página: %s", e)
+
+    def publish_expediente() -> None:
+        """Manda el expediente a la página. En la consola no hay página."""
+        if CONSOLE_MODE:
+            return
+        task = asyncio.create_task(_publish_expediente())
+        pending_updates.add(task)
+        task.add_done_callback(pending_updates.discard)
+
     # --- Manejo de Eventos de la Sesión ---
 
     @agent_session.on("function_tools_executed")
@@ -230,6 +268,7 @@ async def entrypoint(ctx: JobContext) -> None:
             elif tool_name == "escalate_to_human":
                 session.escalated = True
                 logger.warning("La sesión fue escalada a humano.")
+        publish_expediente()
 
     @agent_session.on("conversation_item_added")
     def _turn_added(ev):
@@ -243,8 +282,13 @@ async def entrypoint(ctx: JobContext) -> None:
                 dict(item.metrics or {}),
                 verified=session.identity_verified,
                 dni=(session.deudor_data or {}).get("dni"),
+                interrupted=getattr(item, "interrupted", False),
             )
         )
+
+    @agent_session.on("overlapping_speech")
+    def _overlapping_speech(ev):
+        logger.info(describe_overlap(ev.is_interruption, ev.agent_ended))
 
     @agent_session.on("agent_state_changed")
     def _agent_state(ev):
@@ -288,11 +332,35 @@ async def entrypoint(ctx: JobContext) -> None:
         agent=agent,
         room_options=room_io.RoomOptions(audio_input=audio_in_opts),
     )
+    publish_expediente()
 
 
+
+def worker_options() -> WorkerOptions:
+    return WorkerOptions(
+        entrypoint_fnc=entrypoint,
+        prewarm_fnc=prewarm,
+        # En modo dev, LiveKit no prepara nada hasta la primera llamada, y quien llama
+        # espera a que carguen los módulos. Con uno preparado, carga antes de registrarse.
+        num_idle_processes=1,
+        # Una carga en frío tardó 12 s; el límite de LiveKit es 10.
+        initialize_process_timeout=60.0,
+    )
+
+
+def use_utf8_output() -> None:
+    """Escribe la consola en UTF-8.
+
+    Cuando la salida va a una tubería, como con `pnpm dev:all`, Windows usa cp1252: las
+    tildes llegan rotas y los caracteres que no caben salen como \\u2192.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
 
 
 if __name__ == "__main__":
+    use_utf8_output()
     config = initialize()
     if config is None:
         sys.exit(1)
@@ -301,7 +369,8 @@ if __name__ == "__main__":
     root_logger = logging.getLogger()
     for handler in root_logger.handlers[:]:
         root_logger.removeHandler(handler)
-    # Cada prueba en consola deja su propio archivo de log, para revisarla después.
-    if CONSOLE_MODE:
-        print(f"Log de esta sesión: {open_session_log()}")
-    agents.cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))
+    # Cada prueba, en consola o desde la página, deja su propio archivo de log.
+    if CONSOLE_MODE or DEV_MODE:
+        prefix = "consola" if CONSOLE_MODE else "dev"
+        print(f"Log de esta sesión: {open_session_log(prefix=prefix)}")
+    agents.cli.run_app(worker_options())

@@ -7,17 +7,18 @@ Hace una petición mínima de STT, LLM y TTS con la configuración actual, sin i
 También traduce los errores de conexión a una causa y una acción que la corrige.
 """
 
+import argparse
 import asyncio
 import logging
 import os
 import sys
 
-import yaml
 from dotenv import load_dotenv
 from livekit import rtc
 from livekit.agents import APIConnectOptions, llm
 from livekit.agents.utils import http_context
 
+from src.config import GEMINI_AUTH_ENV, load_config
 from src.providers.base import BaseLLM, BaseSTT, BaseTTS, Failure, Problem, Provider
 from src.providers.factory import get_provider
 
@@ -34,12 +35,12 @@ def missing_env_problem(name: str) -> Problem:
         return Problem(
             "Falta GOOGLE_API_KEY.",
             "crear una clave en https://aistudio.google.com/apikey y añadirla a .env, "
-            "o usar auth: vertex en src/config.yaml.",
+            "o usar Vertex AI (--vertex al arrancar, o auth: vertex en src/config.yaml).",
         )
     if name == "GOOGLE_CLOUD_PROJECT":
         return Problem(
             "Falta GOOGLE_CLOUD_PROJECT, el proyecto de Google Cloud.",
-            "añadirlo a .env, o usar auth: api_key en src/config.yaml.",
+            "añadirlo a .env, o usar auth: api_key en src/config.yaml y arrancar sin --vertex.",
         )
     return Problem(f"Falta la variable de entorno {name}.", "añadirla a .env.")
 
@@ -63,12 +64,28 @@ def explain_error(error: BaseException, provider: Provider) -> Problem:
     )
 
 
+def original_error(error: BaseException) -> str:
+    """El error que dio el proveedor, en una línea: «ServerError 503: The model is overloaded»."""
+    root = error
+    while root.__cause__ is not None and root.__cause__ is not root:
+        root = root.__cause__
+    code = Failure(error).code
+    text = " ".join(str(root).split())[:200]
+    return f"{type(root).__name__}{f' {code}' if code else ''}: {text}"
+
+
 def log_errors(label: str, model, provider: Provider) -> None:
     """Explica en el log los errores de un componente durante la llamada."""
 
     def _on_error(event) -> None:
         level = logging.WARNING if event.recoverable else logging.ERROR
-        logger.log(level, "Fallo del %s. %s", label, explain_error(event.error, provider))
+        logger.log(
+            level,
+            "Fallo del %s. %s Error original: %s",
+            label,
+            explain_error(event.error, provider),
+            original_error(event.error),
+        )
 
     model.on("error", _on_error)
 
@@ -186,9 +203,11 @@ def main() -> int:
     # El plugin registra el error completo; aquí basta con la explicación.
     logging.getLogger("livekit").setLevel(logging.CRITICAL)
     logging.getLogger("asyncio").setLevel(logging.CRITICAL)
-    with open("src/config.yaml", encoding="utf-8") as f:
-        config = yaml.safe_load(f)
-    return 0 if asyncio.run(check_all(config)) else 1
+    parser = argparse.ArgumentParser(description="Comprueba el STT, Gemini y el TTS.")
+    parser.add_argument("--vertex", action="store_true", help="comprueba Gemini por Vertex AI")
+    if parser.parse_args().vertex:
+        os.environ[GEMINI_AUTH_ENV] = "vertex"
+    return 0 if asyncio.run(check_all(load_config())) else 1
 
 
 if __name__ == "__main__":

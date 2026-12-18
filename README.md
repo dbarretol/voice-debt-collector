@@ -4,7 +4,7 @@ Agente de voz que llama a un deudor, verifica su identidad y negocia con él un 
 
 Es una demo: el banco (AnonyBank) y los deudores son ficticios.
 
-**Versión actual:** `0.1.0`. Funciona por la consola o con el Playground de LiveKit Cloud.
+**Versión actual:** `0.2.0`, con una [página web](frontend/README.md) para usarlo en local. También funciona por la consola y con el Playground de LiveKit Cloud.
 
 ## Contenido
 
@@ -58,6 +58,8 @@ flowchart LR
     H <--> DB[(SQLite<br/>deudores y acuerdos)]
 ```
 
+La [página web](frontend/README.md) muestra la llamada mientras ocurre: el deudor se elige de una lista, la transcripción sale como un acta y un expediente se va llenando con lo que el agente averigua, hasta la constancia del resultado. El agente le envía el expediente por LiveKit, sin el DNI.
+
 STT y TTS pueden ser de **LiveKit Inference** o de **Google Cloud**; Gemini se usa con **API key** o con **Vertex AI**. Cada uno se elige en `src/config.yaml`.
 
 ### Flujo de la llamada
@@ -77,11 +79,12 @@ flowchart TD
     H -- No --> Z[Despedida y fin de la llamada]
     C -. Menciona abogado o demanda .-> X
     C -. Pide que lo llamen otro día .-> CB[(Llamada programada)]
+    CB --> H
 ```
 
 ### Cómo se registra un acuerdo
 
-Un acuerdo se guarda en dos pasos, para que Gemini no lo registre sin la respuesta del deudor: la propuesta no guarda nada, y la confirmación solo se acepta en un turno posterior.
+Un acuerdo se guarda en dos pasos, para que Gemini no lo registre sin la respuesta del deudor: la propuesta no guarda nada, y la confirmación solo se acepta en un turno posterior y si el deudor oyó el resumen completo. Si lo interrumpió, el agente se lo repite y vuelve a preguntar.
 
 ```mermaid
 sequenceDiagram
@@ -110,6 +113,8 @@ sequenceDiagram
 - Una cuenta de [LiveKit Cloud](https://cloud.livekit.io): su plan gratuito incluye la voz de LiveKit Inference.
 - Una API key de Gemini, creada en [AI Studio](https://aistudio.google.com/apikey). La capa gratuita basta para probar.
 
+Para la página web, además, [Node.js](https://nodejs.org) 24 o posterior.
+
 Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (ver [Configuración](#configuración)).
 
 ### Pasos
@@ -131,13 +136,26 @@ Google Cloud solo hace falta para la voz de Google o para Gemini con Vertex AI (
 
    | Vía | Comando |
    |---|---|
+   | Página web | `uv run python scripts/start.py` levanta el agente y la página; abrir http://localhost:3000 cuando salga `registered worker` (ver [`frontend/README.md`](frontend/README.md)) |
    | Consola, con voz | `uv run python main.py console --log-level info` |
    | Consola, escribiendo | `uv run python main.py console --text --log-level info` |
    | LiveKit Cloud | `uv run python main.py dev` y abrir el [Playground](https://agents-playground.livekit.io) con el mismo proyecto |
 
    Con voz, mejor con auriculares: si el micrófono capta al agente, este puede interrumpirse solo. Para salir de la consola, Ctrl+C.
 
-El deudor de la llamada se elige con `agent.demo_debtor_id` en `src/config.yaml`. La [guía de pruebas manuales](docs/pruebas-manuales.md) tiene los 5 deudores, con su DNI, y casos para probar.
+En la página web el deudor se elige de una lista. En la consola y el Playground, con `agent.demo_debtor_id` en `src/config.yaml`. La [guía de pruebas manuales](docs/pruebas-manuales.md) tiene casos para probar, y el [guion de la demo](docs/guion-demo.md), los pasos para mostrarla.
+
+### Deudores de prueba
+
+Son ficticios y están en `data/seed.sql`. El agente pide los últimos 4 dígitos del DNI antes de hablar de la deuda.
+
+| Id | Nombre | DNI (últimos 4) | Deuda | Mora |
+|---|---|---|---|---|
+| `deudor-001` | Carlos Mendoza | 4821 | S/ 850.00 | 15 días |
+| `deudor-002` | Ana Quispe | 3374 | S/ 3,200.50 | 45 días |
+| `deudor-003` | Roberto Flores | 9102 | S/ 12,750.00 | 90 días |
+| `deudor-004` | María Villanueva | 6659 | S/ 450.75 | 7 días |
+| `deudor-005` | Jorge Castillo | 2287 | S/ 28,000.00 | 180 días |
 
 ---
 
@@ -167,7 +185,14 @@ gcloud auth application-default set-quota-project TU_PROYECTO
 
 ### Gemini
 
-Se elige con `google.llm.auth`. Si el modo elegido falla, el agente no cambia al otro por su cuenta.
+Se elige con `google.llm.auth`. Para usar Vertex sin editar la configuración, en esa ejecución:
+
+```bash
+uv run python scripts/start.py --vertex      # agente y página
+uv run python -m src.diagnostics --vertex    # solo comprobar la conexión
+```
+
+Si el modo elegido falla, el agente no cambia al otro por su cuenta.
 
 | | `api_key` (por defecto) | `vertex` |
 |---|---|---|
@@ -182,7 +207,7 @@ Los tiempos se midieron con `gemini-3.5-flash-lite`, el modelo por defecto.
 
 ```yaml
 agent:
-  demo_debtor_id: "deudor-001"   # deudor de la llamada: deudor-001 a deudor-005
+  demo_debtor_id: "deudor-001"   # deudor de la consola y el Playground: deudor-001 a deudor-005
   preemptive_generation: false   # true responde antes, pero gasta más peticiones
   endpointing_min_delay: 0.6     # segundos de silencio antes de responder
 
@@ -211,7 +236,7 @@ Con un `endpointing_min_delay` más bajo el agente responde antes, pero puede co
   | `promesa_pago` | La deuda completa, sin descuento | 15 días como máximo |
 
 - No se aceptan fechas pasadas. En las cuotas y la promesa, si el monto pedido no cuadra con la deuda, se propone el correcto.
-- Un solo acuerdo por llamada. Se registra solo cuando el deudor confirma la propuesta; para cambiarlo, se anula y se propone otro.
+- Un solo acuerdo por llamada. Se registra solo cuando el deudor confirma la propuesta; si interrumpió el resumen, se le repite completo antes de registrar. Para cambiarlo, se anula y se propone otro.
 - Si el deudor menciona un abogado, una demanda u otra acción legal, la llamada se deriva de inmediato. Después no se registra nada más.
 
 ---
@@ -226,7 +251,7 @@ Gemini no escribe en la base de datos: usa estas herramientas, que validan cada 
 | `get_debt_info` | Vuelve a leer la deuda. |
 | `calculate_discount` | Calcula el pago total con otro porcentaje de descuento. |
 | `propose_payment_plan` | Valida el acuerdo y devuelve un resumen para leérselo al deudor. No lo registra. |
-| `confirm_payment_plan` | Registra el acuerdo propuesto, solo en un turno posterior a la propuesta. |
+| `confirm_payment_plan` | Registra el acuerdo propuesto, solo en un turno posterior a la propuesta. Si el deudor no oyó el resumen completo, lo repite en vez de registrar. |
 | `cancel_payment_plan` | Anula el acuerdo de la llamada, propuesto o registrado. |
 | `schedule_callback` | Programa una llamada para otro día, cuando el deudor la pide para decidir. |
 | `escalate_to_human` | Guarda el motivo en `derivaciones`, se despide con una frase fija y termina la llamada. |
@@ -244,18 +269,23 @@ Gemini no escribe en la base de datos: usa estas herramientas, que validan cada 
 │   ├── prompt.py            # instrucciones para Gemini, con la fecha y las reglas
 │   ├── tools_logic.py       # reglas de negocio y acceso a la base
 │   ├── session.py           # estado de la llamada
+│   ├── expediente.py        # lo que la página muestra de la llamada
 │   ├── dates.py             # fechas en español
 │   ├── speech.py            # montos escritos con letras para la voz
-│   ├── session_log.py       # log de cada sesión de consola
+│   ├── session_log.py       # log de cada sesión (consola o dev)
 │   ├── diagnostics.py       # comprobador de conexiones
 │   ├── config.yaml          # configuración
+│   ├── config.py            # la lee y aplica --vertex
 │   └── providers/           # STT, TTS y LLM de cada proveedor
+├── frontend/                # página web (Next.js): elegir deudor, llamada y constancia
 ├── scripts/
 │   ├── reset_db.py          # crea la base de prueba
+│   ├── start.py             # levanta el agente y la página
 │   └── voice_samples.py     # genera las muestras de voz
 ├── data/
 │   └── seed.sql             # tablas y deudores ficticios (la base se genera)
 ├── docs/
+│   ├── guion-demo.md        # pasos para mostrar la demo
 │   ├── pruebas-manuales.md  # cómo probar el agente hablando con él
 │   └── voces/               # muestras de cada voz
 └── tests/                   # pruebas automáticas
@@ -279,8 +309,11 @@ Para probar cómo conversa, cómo suena y si entiende lo que se le dice, está l
 
 Para la mayoría de errores de configuración, `uv run python -m src.diagnostics` indica la causa y cómo corregirla. Además:
 
-- **El agente no encuentra al deudor en el Playground.** El Playground crea salas con nombres al azar; por eso el deudor se fija con `agent.demo_debtor_id`.
-- **El agente tarda mucho en responder.** Con la API key gratuita es normal en horas de carga. Con `auth: vertex` responde en 2 a 5 s.
+- **El agente no encuentra al deudor en el Playground.** El Playground crea salas con nombres al azar y no dice qué deudor elegir; por eso usa `agent.demo_debtor_id`. La página web sí lo manda.
+- **La página dice «No hay deudores de prueba».** Falta `data/deudores.db`: crearla con `uv run python scripts/reset_db.py`.
+- **La página dice «El agente no respondió».** El agente no está en marcha o no se registró en LiveKit: arrancar con `uv run python scripts/start.py` y esperar `registered worker` en las líneas `[agente]`.
+- **`pnpm` no se reconoce como comando.** Solo hace falta para usar la página a mano; `scripts/start.py` funciona sin él. Instalarlo con `npm install -g pnpm@9.15.9`, o anteponer `npx pnpm@9.15.9` a cada comando.
+- **El agente tarda mucho en responder.** Con la API key gratuita es normal en horas de carga. Con Vertex (`--vertex`) responde en 2 a 5 s.
 - **STT de Google: idioma o modelo no admitido.** `latest_long` y `latest_short` no admiten `es-419`: usar `chirp_2` o `chirp_3`. Son modelos regionales, así que `google.stt_location` debe ser una región, por ejemplo `us-central1`.
 - **TTS de Google: «only Chirp 3: HD voices are supported for streaming synthesis».** El agente sintetiza en streaming, y eso solo lo admiten las voces Chirp 3 HD (`es-US-Chirp3-HD-*`).
 - **Gemini: modelo no encontrado (404) aunque aparece en la lista.** Algunos modelos en vista previa se listan, pero el proyecto no tiene acceso. Usar un modelo estable.
@@ -294,8 +327,8 @@ Para la mayoría de errores de configuración, `uv run python -m src.diagnostics
 - **Fechas:** las instrucciones de Gemini incluyen los próximos 15 días con el nombre de cada uno, para que no se equivoque de día de la semana.
 - **Fallos de Gemini:** si corta una respuesta, el agente se disculpa y repite la frase. Si no responde, dice una frase fija.
 - **Fin de la llamada:** al derivar o con `end_call`, el agente dice una despedida fija y cierra la sesión. En LiveKit Cloud sale de la sala; en la consola apaga el micrófono y el altavoz.
-- **Logs:** cada turno queda en el log con sus tiempos y, al final, el número de peticiones a Gemini. Los números que dice el deudor se ocultan hasta verificarlo, y los dígitos del DNI nunca se escriben. La consola guarda además cada sesión en `logs/consola-AAAA-MM-DD_HH-MM-SS.log`, fuera de Git.
-- **Arranque:** `main.py` comprueba antes de empezar que están las variables que necesitan los proveedores elegidos. El deudor y los proveedores se cargan en paralelo.
+- **Logs:** cada turno queda en el log con sus tiempos y, al final, el número de peticiones a Gemini. Los números que dice el deudor se ocultan hasta verificarlo, y los dígitos del DNI nunca se escriben. Cada sesión se guarda además en `logs/`, fuera de Git: `consola-AAAA-MM-DD_HH-MM-SS.log` con `console` y `dev-AAAA-MM-DD_HH-MM-SS.log` con `dev`.
+- **Arranque:** `main.py` comprueba antes de empezar que están las variables que necesitan los proveedores elegidos. Los módulos se cargan antes de aceptar llamadas, para que la primera no espere. En cada llamada, el deudor y los proveedores se cargan en paralelo.
 
 ---
 

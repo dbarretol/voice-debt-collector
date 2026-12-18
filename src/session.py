@@ -16,6 +16,11 @@ class CallSession:
     pending_plan: dict | None = None
     # Acuerdo registrado en esta llamada: solo uno, que se puede anular.
     agreement_id: int | None = None
+    # Lo que la página muestra en el expediente: el acuerdo registrado, la llamada
+    # programada y el motivo de la derivación.
+    agreement: dict | None = None
+    callback: dict | None = None
+    escalation_reason: str | None = None
 
     async def load_debtor(self, deudor_id: str, config: dict) -> None:
         self.deudor_id = deudor_id

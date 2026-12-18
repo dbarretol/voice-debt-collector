@@ -59,3 +59,32 @@ def test_session_log_file_has_timestamp_and_skips_debug(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert "Deudor: «#»" in text
     assert "detalle" not in text
+
+
+def test_session_log_prefix_names_the_mode(tmp_path):
+    path = open_session_log(tmp_path / "logs", datetime(2026, 12, 17, 17, 21, 46), prefix="dev")
+    handler = logging.getLogger().handlers[-1]
+    logging.getLogger().removeHandler(handler)
+    handler.close()
+    assert path.name == "dev-2026-12-17_17-21-46.log"
+
+
+def test_interrupted_agent_turn_is_marked():
+    line = describe_turn("assistant", "¿Hay algo más en lo que pueda", {}, verified=True, dni="4821", interrupted=True)
+    assert line == "Agente: «¿Hay algo más en lo que pueda» (interrumpido)"
+
+
+def test_overlap_says_what_the_agent_did():
+    """En F5 el deudor dijo «confirmo» mientras el agente leía y el log no lo mostraba."""
+    from src.session_log import describe_overlap
+
+    assert describe_overlap(True, False).endswith("como interrupción")
+    assert describe_overlap(False, False).endswith("el agente siguió")
+    assert "terminaba" in describe_overlap(False, True)
+
+
+def test_dni_said_as_one_number_is_hidden():
+    """En F5 el log mostró «# mil ochocientos #»: se veía parte del DNI."""
+    assert hide_numbers("Cuatro mil ochocientos veintiuno.") == "# # # #."
+    assert hide_numbers("mil quinientos cien") == "# # #"
+    assert hide_numbers("Es la familia de mi tía") == "Es la familia de mi tía"
