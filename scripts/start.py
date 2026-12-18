@@ -1,13 +1,15 @@
 """Levanta el agente y la página web con un solo comando. Ctrl+C cierra los dos.
 
-    uv run python scripts/start.py            # agente y página
-    uv run python scripts/start.py --reset    # antes, deja la base como al principio
+    uv run python scripts/start.py             # agente y página
+    uv run python scripts/start.py --reset     # antes, deja la base como al principio
+    uv run python scripts/start.py --vertex    # Gemini por Vertex AI, sin tocar config.yaml
 
 Instala las dependencias de la página si faltan o si cambiaron. No hace falta tener
 pnpm: si no está, se usa con npx, que viene con Node.js.
 """
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -17,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from scripts.reset_db import reset_db  # noqa: E402
+from src.config import GEMINI_AUTH_ENV  # noqa: E402
 
 FRONTEND = ROOT / "frontend"
 PNPM_VERSION = "9.15.9"  # la de `packageManager` en frontend/package.json
@@ -43,7 +46,15 @@ def main() -> int:
     parser.add_argument(
         "--reset", action="store_true", help="deja la base de datos como al principio"
     )
+    parser.add_argument(
+        "--vertex",
+        action="store_true",
+        help="usa Gemini por Vertex AI, con costo, aunque config.yaml diga otra cosa",
+    )
     args = parser.parse_args()
+    if args.vertex:
+        # La heredan los procesos del agente y de la página.
+        os.environ[GEMINI_AUTH_ENV] = "vertex"
 
     pnpm = pnpm_command()
     if pnpm is None:
