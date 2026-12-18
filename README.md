@@ -4,7 +4,7 @@ Agente de voz que llama a un deudor, verifica su identidad y negocia con él un 
 
 Es una demo: el banco (AnonyBank) y los deudores son ficticios.
 
-**Versión actual:** `0.1.0`, que funciona por la consola o con el Playground de LiveKit Cloud. La [página web](frontend/README.md) es posterior y aún no está en una versión publicada.
+**Versión actual:** `0.2.0`, con una [página web](frontend/README.md) para usarlo en local. También funciona por la consola y con el Playground de LiveKit Cloud.
 
 ## Contenido
 
